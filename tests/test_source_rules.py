@@ -88,3 +88,23 @@ def test_checking_a_newer_row_fails_last(capsys, wrong, stamp, code, printed):
     """3 when the version is the only complaint, 1 when anything else is wrong."""
     assert roots.verdict(wrong, stamp) == code
     assert ("NOT CHECKED AT THIS VERSION" in capsys.readouterr().out) is printed
+
+
+def test_a_newer_row_says_so_in_the_narrative(monkeypatch):
+    """The other document carries the same sentence, above its first section."""
+    import worked_calculation_doc as D
+    monkeypatch.setattr(D, "SECTION_ORDER", [])
+    for name in ("s_header", "s_footer", "architecture", "shape_sentence"):
+        monkeypatch.setattr(D, name, lambda _: "")
+    late = D.document({"designation": "x", "terms": {"stamp": "99.0.0"}})
+    known = D.document({"designation": "x", "terms": {"stamp": roots.DERIVES_CALC}})
+    assert roots.unchecked("99.0.0") in late
+    assert "newest release this worksheet" not in known
+
+
+def test_a_named_source_is_the_callers_file(tmp_path, monkeypatch):
+    """`--source` is read by a child in another folder, so it goes absolute."""
+    import verification_sheet as V
+    (tmp_path / "run.csv").write_text("x", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert V.every_winner_sources(["run.csv"])[0] == str(tmp_path / "run.csv")

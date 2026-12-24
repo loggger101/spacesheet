@@ -11450,7 +11450,7 @@ def every_winner_sources(extra=None):
     them, and every archived campaign under `cells/archive-*`.
     """
     import glob
-    found = list(extra or [])
+    found = [os.path.abspath(p) for p in extra or []]
     if os.path.exists(W.CATALOG):
         found.append(W.CATALOG)
     cells = os.path.join(ROOT, "campaign", "cells")

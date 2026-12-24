@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0 (2026-12-23)
+## v0.1.0 (2026-12-24)
 
 The verification worksheet, split out of economicspace with its history.
 
@@ -10,8 +10,9 @@ inputs, and compared byte for byte. The paths and the footer's commits may
 differ, by the fixed list in `tools/compare_pages.py`, and nothing else.
 
 - 171 missions: the best row of all 157 Stage 4 outputs on disk (calc 1.17.7
-  to 1.50.0, every destination), and 14 more that between them cover the 1,629
-  architectures in them. 342 pages and 171 check records, all equal; no mission
+  to 1.50.0, every destination), and 14 more, so that every vehicle, propellant,
+  return mode and other choice found among their 1,629 architectures is on at
+  least one page. 342 pages and 171 check records, all equal; no mission
   refused on either side.
 - They were built from archives and catalogs cut to the rows a page reads. Six
   missions built from the whole files as well differ from those in one figure,
@@ -23,6 +24,11 @@ differ, by the fixed list in `tools/compare_pages.py`, and nothing else.
   `economicspace/` in front of a path takes room.
 - One price in a frozen table changed by a dollar in a copy of this repository:
   both pages differ and `--check` fails with 7 of 96 quantities off.
+
+Two things are new. The narrative says under its subject when its row was
+written by a calc release newer than the newest one checked here, as the sheet
+does. And `--every-winner --source FILE` reads the file named from the folder it
+is run in, which is no longer always the checkout.
 
 `--self-test` and `--sweep` exit 1 on a row delivered to `earth_surface`, here
 as before: nothing on such a page is routed home, so the test of that branch

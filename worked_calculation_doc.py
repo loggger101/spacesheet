@@ -23,6 +23,8 @@ import datetime
 import html
 import math
 
+import roots
+
 
 # ─────────────────────────────────────────────────────────────── formatting
 def fmt(value, places=2, unit=""):
@@ -156,6 +158,13 @@ def para(text):
 def note(kind, text):
     """A called-out paragraph: `warn`, `ok` or `key`."""
     return '<p class="note %s">%s</p>' % (kind, text)
+
+
+def version_notice(stamp):
+    """What the page says under its subject when the row's calc is newer than
+    the newest one this worksheet was checked against, or nothing."""
+    late = roots.unchecked(stamp)
+    return note("warn", "<strong>%s.</strong>" % esc(late)) if late else ""
 
 
 def table(headers, rows, cls=""):
@@ -4301,7 +4310,7 @@ def document(out):
     the order in which each quantity becomes derivable: nothing on the page
     depends on a number that appears later.
     """
-    body = [s_header(out), contents()]
+    body = [s_header(out), version_notice(out["terms"]["stamp"]), contents()]
     for anchor, _title in SECTION_ORDER:
         html_out = SECTION_FN[anchor](out)
         # 🚨  A SECTION MUST EMIT ITS OWN HEADING, EXACTLY ONCE.  Three of
