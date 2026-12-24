@@ -1,0 +1,11 @@
+# Sources are LF on disk, so a checkout on Windows does not rewrite them.
+# The CSV tables have no line here, as in economicspace, which they came from:
+# git stores the same bytes for them in both repositories.
+*.py    text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+.gitignore     text eol=lf
+.gitattributes text eol=lf
+.githooks/*    text eol=lf
