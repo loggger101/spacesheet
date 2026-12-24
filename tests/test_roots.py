@@ -165,3 +165,75 @@ def test_a_stamp_that_is_no_release_is_not_called_newer():
     """A row with no version on it is unchecked, but not for being newer."""
     said = roots.unchecked("unknown")
     assert "unknown" in said and "newer" not in said.split(",")[0]
+
+
+def runs(folder):
+    """A folder that passes for a spaceruns checkout."""
+    (folder / "history").mkdir(parents=True)
+    (folder / "history" / "results.csv").write_text("cell,rc,winner\nx,0,A1\n")
+    return folder
+
+
+def test_records_flag_beats_env_beats_sibling(tmp_path):
+    """The same three ways, in the same order, as the economicspace checkout."""
+    flag, env, sibling = (runs(tmp_path / n) for n in ("flag", "env", "spaceruns"))
+    here = str(tmp_path / "spacesheet")
+    given = {"SPACERUNS_DIR": str(env)}
+    assert same(roots.find_records(["--records", str(flag)], given, here), flag)
+    assert same(roots.find_records(["--records=%s" % flag], given, here), flag)
+    assert same(roots.find_records([], given, here), env)
+    assert same(roots.find_records([], {}, here), sibling)
+
+
+@pytest.mark.parametrize("argv, env", [(["--records", "gone"], {}), (["--records"], {}),
+                                       ([], {"SPACERUNS_DIR": "gone"})])
+def test_wrong_records_never_fall_through(tmp_path, argv, env):
+    """A named folder with no ledger stops, though the sibling has one."""
+    runs(tmp_path / "spaceruns")
+    with pytest.raises(SystemExit) as stop:
+        roots.find_records(argv, env, str(tmp_path / "spacesheet"))
+    assert "--records" in str(stop.value) and "SPACERUNS_DIR" in str(stop.value)
+
+
+def test_only_the_sibling_may_be_missing(tmp_path):
+    """Most of the worksheet needs no ledger, so none beside it is not an error."""
+    assert roots.find_records([], {}, str(tmp_path / "spacesheet")) is None
+
+
+def test_the_ledger_is_asked_for_by_name(monkeypatch):
+    """What needs the ledger stops and says how to name it; what does not goes on."""
+    import worked_calculation as W
+    monkeypatch.setattr(roots, "LEDGER", "")
+    monkeypatch.setattr(W, "LEDGER", "")
+    with pytest.raises(SystemExit) as stop:
+        W.ledger_rows()
+    said = str(stop.value)
+    assert "spaceruns" in said and "--records" in said and "SPACERUNS_DIR" in said
+    assert isinstance(W.unseen_archives(), list)
+
+
+
+@pytest.mark.parametrize("there", [True, False])
+def test_archives_nobody_can_place_are_counted_aloud(tmp_path, monkeypatch, capsys, there):
+    """A sweep without the ledger scans none of the archives, and says so; with
+    no archives nothing is missed and nothing is said."""
+    import worked_calculation as W
+    (tmp_path / "cells").mkdir()
+    for name in ("a.csv.gz", "b.csv.gz") if there else ():
+        (tmp_path / "cells" / name).write_bytes(b"")
+    monkeypatch.setattr(W, "LEDGER", "")
+    monkeypatch.setattr(W, "CAMP", str(tmp_path))
+    monkeypatch.setattr(W, "CATALOG", str(tmp_path / "none.csv"))
+    for looked in (W.sweep_sources, lambda: W.candidate_sources(W.CATALOG)):
+        assert looked() == []
+        said = capsys.readouterr().out
+        assert ("2 archives" in said and "--records" in said) if there else not said
+
+
+def test_the_ledger_is_the_records_repositorys(tmp_path):
+    """Read by a process told where it is, whatever the checkout still holds."""
+    code = "import worked_calculation as W; print([r['cell'] for r in W.ledger_rows()])"
+    done = subprocess.run([sys.executable, "-c", code], cwd=roots.HERE, capture_output=True,
+                          text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8",
+                                          "SPACERUNS_DIR": str(runs(tmp_path / "r"))})
+    assert done.stdout.strip().endswith("['x']"), done.stdout + done.stderr

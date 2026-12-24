@@ -94,7 +94,7 @@ from samebytes.frames import read_exact   # float_precision="round_trip"
 
 ROOT = roots.MODEL
 CAMP = roots.RECORDS
-LEDGER = os.path.join(CAMP, "results.csv")
+LEDGER = roots.LEDGER
 
 # The live catalog a Stage 4 run leaves behind.  This is the DEFAULT source:
 # "the best case of the run you just did" is the question this script answers,
@@ -256,8 +256,8 @@ PHYSICS = {
 
 
 def ledger_rows():
-    """Every completed cell in `campaign/results.csv`, as dicts."""
-    with open(LEDGER, newline="", encoding="utf-8") as fh:
+    """Every completed cell in spaceruns' `history/results.csv`, as dicts."""
+    with open(roots.ledger(), newline="", encoding="utf-8") as fh:
         return [r for r in csv.DictReader(fh) if r.get("rc") == "0"]
 
 
@@ -287,6 +287,23 @@ def _release_key(stamp):
     return tuple(parts) or (-1,)
 
 
+def say_no_ledger():
+    """Say how many archives are passed over because no ledger is here.
+
+    The ledger names each archive's destination and setting, so without it
+    neither the best case nor a sweep looks at any of them, and a sweep of
+    nothing would otherwise read as a clean one.
+    """
+    cells = os.path.join(CAMP, "cells")
+    if LEDGER or not os.path.isdir(cells):
+        return
+    missed = sum(name.endswith(".csv.gz") for name in os.listdir(cells))
+    if missed:
+        print("  NOT scanned: %d archives in %s, because the campaign ledger is "
+              "not here.\n               It is in the spaceruns repository; "
+              "--records PATH names a checkout." % (missed, cells))
+
+
 def candidate_sources(catalog_path):
     """Every finished result on disk, as (objective, kind, name) triples.
 
@@ -312,6 +329,7 @@ def candidate_sources(catalog_path):
                           str(row.get("pipeline_version") or "?")))
         except SystemExit:
             pass
+    say_no_ledger()
     if os.path.exists(LEDGER):
         for r in ledger_rows():
             if not r.get("best_obj"):
@@ -6988,6 +7006,7 @@ def sweep_sources(extra=None):
         sources.append(("catalog", source_label(path), path, open))
     if os.path.exists(CATALOG):
         sources.append(("catalog", source_label(CATALOG), CATALOG, open))
+    say_no_ledger()
     rows = ledger_rows() if os.path.exists(LEDGER) else []
     ordered = sorted(rows, key=lambda r: (r.get("destination") or "",
                                           r.get("ore") or "",
@@ -7359,7 +7378,7 @@ def main():
     # sweep whose live-catalog job silently documented an archived cell.
     ap.add_argument("--catalog", default=None,
                     help="a Stage 4 output catalog (default: the last run's)")
-    ap.add_argument("--economicspace", type=roots.given, metavar="PATH", help="the checkout to read; see roots.py")
+    ap.add_argument("--economicspace", type=roots.given, metavar="PATH", help="the checkout to read; see roots.py"); ap.add_argument("--records", metavar="PATH", help="the spaceruns checkout, for --cell; see roots.py")
     ap.add_argument("--cell", help="a campaign cell archive instead of a live catalog")
     ap.add_argument("--designation",
                     help="document this body instead of the run's best case")
