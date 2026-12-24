@@ -54,6 +54,10 @@ MODEL = find_model(sys.argv[1:], os.environ, HERE)
 RECORDS = os.path.join(MODEL, "campaign")
 # For the processes `--sweep` and `--every-winner` start, wherever they run.
 os.environ[_ENV] = MODEL
+# The model puts `asteroid_pipeline` in the current folder unless told
+# otherwise, so started from here it would read, and make, an empty one.
+os.environ.setdefault("ASTEROID_PIPELINE_OUTPUT_DIR",
+                      os.path.join(MODEL, "asteroid_pipeline"))
 for _root in (MODEL, HERE):
     while _root in sys.path:
         sys.path.remove(_root)

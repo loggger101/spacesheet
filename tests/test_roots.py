@@ -131,3 +131,30 @@ def test_an_abbreviated_flag_is_refused():
     assert roots.given(roots.MODEL) == roots.MODEL
     with pytest.raises(argparse.ArgumentTypeError):
         roots.given(roots.MODEL + "-old")
+
+
+def test_the_models_own_folder_is_the_checkouts(tmp_path):
+    """The model reads and makes `asteroid_pipeline` in the checkout, wherever
+    the worksheet was started: by itself it takes the current folder."""
+    env = dict(os.environ)
+    env.pop("ASTEROID_PIPELINE_OUTPUT_DIR", None)
+    done = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; sys.path.insert(0, %r)\n"
+         "import roots, master\n"
+         "print('DIR', master.CALC_CONFIG.output_dir)" % roots.HERE],
+        cwd=str(tmp_path), env=env, capture_output=True, text=True, encoding="utf-8")
+    where = [l[4:] for l in done.stdout.splitlines() if l.startswith("DIR ")]
+    assert where and same(where[0], os.path.join(roots.MODEL, "asteroid_pipeline")), done.stderr
+    assert os.listdir(str(tmp_path)) == []
+
+
+def test_a_named_output_folder_stands(tmp_path):
+    """ASTEROID_PIPELINE_OUTPUT_DIR, when the caller set it, is the caller's."""
+    env = dict(os.environ, ASTEROID_PIPELINE_OUTPUT_DIR=str(tmp_path / "mine"))
+    done = subprocess.run(
+        [sys.executable, "-c",
+         "import sys; sys.path.insert(0, %r)\n"
+         "import roots, os; print(os.environ['ASTEROID_PIPELINE_OUTPUT_DIR'])" % roots.HERE],
+        cwd=str(tmp_path), env=env, capture_output=True, text=True, encoding="utf-8")
+    assert done.stdout.strip() == str(tmp_path / "mine")

@@ -3,8 +3,10 @@ import pathlib
 import re
 
 import pytest
+from samebytes import source
 
 import roots
+import worked_calculation as W
 
 HERE = pathlib.Path(roots.HERE)
 SCRIPTS = ("worked_calculation.py", "worked_calculation_doc.py", "verification_sheet.py")
@@ -49,3 +51,19 @@ def test_the_register_reads_this_repository():
     keys = [k for k in V.published_lines() if not k.startswith("row:")]
     assert keys
     assert V.dead_keys(keys) == []
+
+
+def test_no_number_typed_into_prose():
+    """Every digit in a sentence the document renders is derived, or has a row
+    on `TYPED_OK` saying why it cannot rot.  Was economicspace's verify_docs
+    check 14."""
+    assert W.prose_numbers(str(HERE / "worked_calculation_doc.py")) == []
+
+
+def test_every_definition_has_a_docstring():
+    """Every module, class and function, nested ones included."""
+    files = [p.relative_to(HERE).as_posix() for p in HERE.rglob("*.py")
+             if ".venv" not in p.parts]
+    assert len(files) > 8
+    bad, _checked = source.docstrings(str(HERE), files)
+    assert bad == []

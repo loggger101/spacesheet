@@ -1,0 +1,49 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      economicspace:
+        description: economicspace branch, tag or commit to test against
+        default: main
+
+jobs:
+  # The checkout this repository reads is economicspace's, so the packages are
+  # the ones that checkout pins and nothing is pinned here: its lock, its
+  # tagged git packages and samebytes, in one resolve, as its own CI does it.
+  # No catalog or price table is fetched, so the page itself is not built here;
+  # `verification_sheet.py --check` on a run does that.
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: spacesheet
+      - uses: actions/checkout@v7
+        with:
+          repository: loggger101/economicspace
+          ref: ${{ inputs.economicspace || 'main' }}
+          path: economicspace
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install what that economicspace pins
+        working-directory: economicspace
+        run: python -m pip install -r requirements-lock.txt -r requirements.txt -r requirements-verify.txt pytest
+      - name: Test
+        working-directory: spacesheet
+        run: python -m pytest -q
+      # .githooks/ holds samebytes' stat-cache hook (this tree lives in a synced
+      # folder); drift, CRLF, a missing eol=lf pin or a missing executable bit
+      # each make a copy silently useless after a checkout.
+      - name: Hooks match samebytes
+        if: runner.os == 'Linux'
+        working-directory: spacesheet
+        run: python -m samebytes hooks check .
