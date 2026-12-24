@@ -58,6 +58,8 @@ def write(path, text):
 
 def build_one(folder, name, designation, stem):
     """One mission's pages, or the refusal in the script's own words."""
+    # Not as a path: the comparison rewrites paths, and this one is the tool's.
+    job = " ".join(name.split("/"))
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
         W, D, V = scripts(folder)
@@ -67,7 +69,7 @@ def build_one(folder, name, designation, stem):
             sheet = V.document(out, V.build_sheet(out))
             doc = D.document(out)
         except SystemExit as stop:
-            write(stem + ".refused.txt", "%s %s\n%s\n" % (name, designation, stop))
+            write(stem + ".refused.txt", "%s %s\n%s\n" % (job, designation, stop))
             return
         check = dict(out["check"])
         check["bad"] = [[str(cell) for cell in line] for line in check["bad"]]
@@ -80,7 +82,7 @@ def build_one(folder, name, designation, stem):
     write(stem + ".sheet.html", sheet)
     write(stem + ".doc.html", doc)
     write(stem + ".json", json.dumps(
-        {"source": name, "designation": str(out["designation"]), "check": kept,
+        {"source": job, "designation": str(out["designation"]), "check": kept,
          "typeset": typeset}, indent=1, sort_keys=True, default=str) + "\n")
 
 
