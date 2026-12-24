@@ -4,4 +4,26 @@
 
 The verification worksheet, split out of economicspace with its history.
 
-@@PROOF@@
+**Nothing on a page moved but its paths.** Both documents were built by
+economicspace's own scripts at `ba26677` and again by these, from the same
+inputs, and compared byte for byte. The paths and the footer's commits may
+differ, by the fixed list in `tools/compare_pages.py`, and nothing else.
+
+- 171 missions: the best row of all 157 Stage 4 outputs on disk (calc 1.17.7
+  to 1.50.0, every destination), and 14 more that between them cover the 1,629
+  architectures in them. 342 pages and 171 check records, all equal; no mission
+  refused on either side.
+- They were built from archives and catalogs cut to the rows a page reads. Six
+  missions built from the whole files as well differ from those in one figure,
+  the number of bodies in the file, and match before and after.
+- `--every-winner`: 157 clean, on both sides. `--self-test`, both `--sweep`s
+  and `frozen/stage2/mineral_value-1.7.1/replay.py` say the same on both.
+- Five pages printed: nothing past the paper's edge. They are one or two sheets
+  longer (33 to 34, 61 to 62, 45 to 46, 55 to 56, 66 to 68), because
+  `economicspace/` in front of a path takes room.
+- One price in a frozen table changed by a dollar in a copy of this repository:
+  both pages differ and `--check` fails with 7 of 96 quantities off.
+
+`--self-test` and `--sweep` exit 1 on a row delivered to `earth_surface`, here
+as before: nothing on such a page is routed home, so the test of that branch
+says it could not run.

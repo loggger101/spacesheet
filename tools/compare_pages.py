@@ -45,6 +45,16 @@ def expected(html):
     return html
 
 
+def expected_file(name, text):
+    """`expected`, but for the one line in which capture_pages names the job:
+    that is the tool's own, and no script printed it."""
+    if name.endswith(".html"):
+        return expected(text)
+    return "".join(
+        line if line.startswith(' "source": ') or (n == 0 and name.endswith(".refused.txt"))
+        else expected(line) for n, line in enumerate(text.splitlines(keepends=True)))
+
+
 def strip_volatile(html):
     """A page without its build date and its commits."""
     for pattern, put in VOLATILE:
@@ -85,7 +95,7 @@ def main(argv=None):
             print("  ! %-28s only in %s" % (name, "before" if name in before else "after"))
             bad += 1
             continue
-        want = before[name] if args.same_repo else expected(before[name])
+        want = before[name] if args.same_repo else expected_file(name, before[name])
         want, got = strip_volatile(want), strip_volatile(after[name])
         if want != got:
             at, a, b = first_difference(want, got)

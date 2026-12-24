@@ -86,3 +86,18 @@ def test_same_repo_applies_no_rewrites(tmp_path):
     both = _pair(tmp_path, {"a.html": "modules/calc.py"}, {"a.html": "modules/calc.py"})
     assert main(["--same-repo"] + both) == 0
     assert main(both) == 1
+
+
+def test_the_tools_own_job_line_is_not_a_path(tmp_path):
+    """The line naming the job is capture_pages' own, the same on both sides."""
+    job = ' "source": "asteroid_pipeline profitability_catalog.csv",\n'
+    refused = "asteroid_pipeline profitability_catalog.csv None\n"
+    assert main(_pair(tmp_path,
+                      {"a.json": job + ' "x": "modules/calc.py"', "b.refused.txt": refused + "campaign/cells"},
+                      {"a.json": job + ' "x": "economicspace/modules/calc.py"',
+                       "b.refused.txt": refused + "economicspace/campaign/cells"})) == 0
+
+
+def test_a_different_job_is_a_difference(tmp_path):
+    """The job line is still compared."""
+    assert main(_pair(tmp_path, {"a.json": ' "source": "one"\n'}, {"a.json": ' "source": "two"\n'})) == 1
