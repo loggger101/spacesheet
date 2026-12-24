@@ -1,12 +1,8 @@
 """The comparison of pages before and after the split, held to known cases."""
-import os
-import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))), "tools"))
-from compare_pages import expected, main, strip_volatile  # noqa: E402
+from compare_pages import expected, main, strip_volatile
 
 FOOT_BEFORE = ("<p>Generated 2026-12-22 from <code>x.csv</code> at economicspace "
                "commit <code>abc</code>.  Re-run "
