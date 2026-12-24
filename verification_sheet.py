@@ -767,8 +767,10 @@ def cite_literal(path, func, needle):
 
 
 def calc_path():
-    """modules/calc.py, the file the model's own constants are read from."""
-    return os.path.join(ROOT, "modules", "calc.py")
+    """The file the model's own constants are read from: the installed
+    spacemission's calc.py, or modules/calc.py in a checkout from before the
+    model moved there."""
+    return os.path.abspath(model_module().__file__)
 
 
 def derivation_path():
@@ -1693,7 +1695,7 @@ def definition(help_text):
 
 
 def field_line(field, module="calc"):
-    """`modules/calc.py:251`, the line `field` is defined on, or ''."""
+    """`<file>:251`, the line `field` is defined on, or ''."""
     field_docs(module)
     lines = _FIELD_LINES.get(module, {})
     if field not in lines:
@@ -1779,8 +1781,8 @@ MODEL_CONSTANTS = {
 
 
 def model_module():
-    """modules.calc as this process imported it (the derivation imports
-    master, which imports it)."""
+    """The model as this process imported it (the derivation imports master,
+    which binds it as modules.calc whichever repository holds it)."""
     import master  # noqa: F401  (binds modules.calc)
     return sys.modules["modules.calc"]
 
@@ -10415,6 +10417,8 @@ _REVIEW_ID = (r"(?:General_Research|GR)(?:'s)?(?: record of)? rc-\d+"
 _OWN_NOTES = (
     # A path on this machine, down to the repository's own folder.
     (re.compile(r"[A-Z]:[\\/](?:[^<>\s\\/]+[\\/])*(economicspace|spacesheet)[\\/]"), r"\1/"),
+    # The model is a package too, but its lines are what the page is about.
+    (re.compile(r"site-packages/(?=spacemission/)"), ""),
     (re.compile(r"\s*\((?:%s)\)" % _REVIEW_ID), ""),
     (re.compile(r"[;,]\s*(?:%s)(?=[);.,])" % _REVIEW_ID), ""),
     (re.compile(r"\s*\((?:%s)[;,]\s*" % _REVIEW_ID), " ("),
