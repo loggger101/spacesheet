@@ -30,6 +30,7 @@ def test_reader_filter_keeps_the_prefix():
     assert V.for_a_reader(machine + "spacesheet\\published.csv") == "spacesheet/published.csv"
     assert (V.for_a_reader("spacesheet/frozen/stage3/x.csv")
             == "spacesheet/frozen/stage3/x.csv")
+    assert V.for_a_reader("at site-packages/spacemission/calc.py:251.") == "at spacemission/calc.py:251."
 
 
 def test_a_printed_location_opens_its_file():
@@ -38,7 +39,19 @@ def test_a_printed_location_opens_its_file():
     for path in (V.calc_path(), V.derivation_path(), V.cargo_path(), V.PUBLISHED_CSV):
         assert V.same_file(V.resolve_loc(V.loc_path(path)), path)
     assert V.loc_path(V.derivation_path()) == "spacesheet/worked_calculation.py"
-    assert V.loc_path(V.calc_path()) == "economicspace/modules/calc.py"
+
+
+def test_the_model_is_cited_where_it_is_written():
+    """`modules/calc.py` in the checkout, or the package that file hands over to
+    since calc moved to spacemission: a constant is read from the file that
+    assigns it, never from the adapter."""
+    import verification_sheet as V
+    model = V.model_module()
+    assert V.same_file(V.calc_path(), model.__file__)
+    line = V.py_line(V.calc_path(), "G0_M_S2")
+    text = pathlib.Path(V.calc_path()).read_text(encoding="utf-8").splitlines()[line - 1]
+    name, _equals, value = text.partition("#")[0].partition("=")
+    assert name.strip() == "G0_M_S2" and float(value) == model.G0_M_S2
 
 
 def test_the_register_reads_this_repository():

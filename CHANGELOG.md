@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.2.1 (2026-12-24)
+
+- **The model's lines are cited in the file that holds them.** economicspace's
+  Stage 4 moves to a package, spacemission, and its `modules/calc.py` hands
+  over to it. A page names the file the model was imported from:
+  `spacemission/calc.py:251` there, and `economicspace/modules/calc.py:251` in
+  a checkout from before the move, as it always has.
+- No page moved. The best mission of 32 Stage 4 outputs, four at each
+  destination, was built three ways. On the older checkout the 64 pages are the
+  same bytes as v0.2.0's but for the footer's commit. On the newer one each
+  cited line of the model holds the same text, and everything else is the same.
+
 ## v0.2.0 (2026-12-24)
 
 - **The campaign ledger is read from
