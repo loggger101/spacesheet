@@ -95,7 +95,8 @@ def test_label_ignores_the_folder_name(monkeypatch, tmp_path):
 def test_label_outside_is_none():
     """A sibling with a longer name and another drive are outside, quietly."""
     assert roots.label(roots.MODEL + "-old/modules/calc.py") is None
-    assert roots.label("Q:/other/calc.py") is None
+    other = "Q:/other/calc.py" if os.name == "nt" else "/other/calc.py"
+    assert roots.label(other) is None
 
 
 @pytest.mark.parametrize("path", [
