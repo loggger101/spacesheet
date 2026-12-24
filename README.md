@@ -16,7 +16,7 @@ column by column, and prints the working in two forms:
 
 Both read one derivation (`worked_calculation.build`), so they cannot disagree.
 
-It was part of economicspace until 2026-12-23. Its history came with it.
+It was part of economicspace until master v1.102.0. Its history came with it.
 
 ## What it needs
 
@@ -137,7 +137,7 @@ measured rather than assumed.
 
 ## The derivation
 
-Seven destinations, both ore states, both programme settings, aerocapture and
+Every destination the model has, both ore states, both programme settings, aerocapture and
 the heat shield, propellant made on site, chemical and electric propulsion,
 radioisotope power, boil-off, all four market models and insurance are derived.
 A shape the cascade does not cover is refused by name.
