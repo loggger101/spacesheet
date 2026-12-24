@@ -399,16 +399,14 @@ _HERE = {"files": {}, "rows": {}}
 
 
 def loc_path(path):
-    """`path` as the page prints it: under its repository's name when in one,
-    from site-packages when it is an installed package's, else whole."""
+    """`path` as the page prints it: from site-packages when it is an installed
+    package's, wherever that folder is, under its repository's name when in
+    one, else whole."""
     path = os.path.abspath(str(path))
-    ours = roots.label(path)
-    if ours is not None:
-        return ours
     rel = roots.under(path, _PURELIB)
     if rel is not None:
         return _SITE + rel
-    return path.replace(os.sep, "/")
+    return roots.label(path) or path.replace(os.sep, "/")
 
 
 def resolve_loc(text):
@@ -11302,7 +11300,7 @@ def main(argv=None):
     """Pick the mission, derive it, and write the worksheet."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--economicspace", type=roots.given, metavar="PATH", help="the checkout to read; see roots.py"); ap.add_argument("--records", metavar="PATH", help="the spaceruns checkout, for --cell; see roots.py")
-    ap.add_argument("--catalog", default=None, help="a Stage 4 output to document (.csv or .csv.gz)")
+    ap.add_argument("--catalog", default=None, type=roots.typed, help="a Stage 4 output to document (.csv or .csv.gz)")
     ap.add_argument("--cell", default=None,
                     help="an archived campaign cell, by ledger name")
     ap.add_argument("--designation", default=None,
@@ -11480,7 +11478,8 @@ def every_winner(args):
 
     Each source runs in its own process, because a derivation adopts the
     row's configuration and a shared process would carry one run's dials
-    into the next.  Exit 1 if any source is not clean.
+    into the next.  Exit 1 if any source is not clean; a row that is only
+    newer than the worksheet (`roots.verdict`'s 3) is counted, not failed.
     """
     import subprocess
     from concurrent.futures import ThreadPoolExecutor
@@ -11510,8 +11509,11 @@ def every_winner(args):
         print("  %s  exit %d" % (repo_path(path), code))
         for line in lines:
             print("      " + line[:200])
-        bad += code != 0
-    print("\n  %d source(s), %d not clean" % (len(results), bad))
+        bad += code not in (0, 3)
+    newer = sum(code == 3 for _path, code, _lines in results)
+    print("\n  %d source(s), %d not clean%s" % (
+        len(results), bad,
+        ", %d newer than calc %s" % (newer, roots.DERIVES_CALC) if newer else ""))
     return 1 if bad else 0
 
 

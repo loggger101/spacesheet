@@ -135,11 +135,11 @@ marked **(needs backing)**, as is a step that spends one.
 
 ### On paper
 
-It is set for A4 and prints in black. The page count follows the table font,
-not the body font; `--font` takes that trade. Nothing is truncated, screen
-furniture is hidden by the print rules, and a non-neutral colour or a fill is
-refused. `--print-test` lays the page out as the printer does, so clipping is
-measured rather than assumed.
+It is set for US letter, or for A4 with `--paper A4`, and prints in black. The
+page count follows the table font, not the body font; `--font` takes that
+trade. Nothing is truncated, screen furniture is hidden by the print rules, and
+a non-neutral colour or a fill is refused. `--print-test` lays the page out as
+the printer does, so clipping is measured rather than assumed.
 
 ## The derivation
 
