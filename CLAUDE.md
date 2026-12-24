@@ -16,7 +16,7 @@ it to the row the model wrote. README.md says what it does and how to run it.
 ## Before you change anything
 
 - **Nothing here may write to the checkout.** Paths come from `roots`:
-  `MODEL`, `RECORDS` and `FROZEN`, never a path built from `__file__` or the
+  `MODEL`, `RECORDS`, `LEDGER` and `FROZEN`, never a path built from `__file__` or the
   current folder.
 - **`import roots` comes first**, and `ui_meta` and `master` before spacecost,
   spacevalue or samebytes: importing them holds each package to the tag that

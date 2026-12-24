@@ -7,6 +7,10 @@ variable, else the folder `economicspace` beside this one.  The first one
 given decides, right or wrong: a wrong path stops rather than quietly reading
 another checkout.
 
+The campaign ledger is in a spaceruns checkout, named the same three ways:
+`--records PATH`, SPACERUNS_DIR, or the folder `spaceruns` beside this one.
+Only `--cell` needs it, so that last one may be missing.
+
 Import this before spacecost, spacevalue or samebytes.  Importing `master` or
 `ui_meta` from the checkout holds each package to the tag that checkout pins,
 so this repository pins none of its own.
@@ -25,21 +29,31 @@ DERIVES_CALC = "1.50.0"
 
 _FLAG = "--economicspace"
 _ENV = "ECONOMICSPACE_DIR"
+_RUNS_FLAG = "--records"
+_RUNS_ENV = "SPACERUNS_DIR"
+_RUNS_WAYS = ("Name one with %s PATH or the %s environment variable, or clone "
+              "it beside this repository as `spaceruns`." % (_RUNS_FLAG, _RUNS_ENV))
+
+
+def _named(argv, env, flag, var, default):
+    """(absolute path, how it was named); the path is empty for an empty name."""
+    given = [argv[n + 1] if n + 1 < len(argv) else ""
+             for n, word in enumerate(argv) if word == flag]
+    given += [word[len(flag) + 1:] for word in argv
+              if word.startswith(flag + "=")]
+    if given:
+        path, how = given[-1], flag
+    elif env.get(var):
+        path, how = env[var], var
+    else:
+        path, how = default, "the default"
+    return os.path.abspath(path) if path else "", how
 
 
 def find_model(argv, env, here):
     """The economicspace checkout to read, as an absolute path, or exit."""
-    given = [argv[n + 1] if n + 1 < len(argv) else ""
-             for n, word in enumerate(argv) if word == _FLAG]
-    given += [word[len(_FLAG) + 1:] for word in argv
-              if word.startswith(_FLAG + "=")]
-    if given:
-        path, how = given[-1], _FLAG
-    elif env.get(_ENV):
-        path, how = env[_ENV], _ENV
-    else:
-        path, how = os.path.join(here, os.pardir, "economicspace"), "the default"
-    full = os.path.abspath(path) if path else ""
+    full, how = _named(argv, env, _FLAG, _ENV,
+                       os.path.join(here, os.pardir, "economicspace"))
     if not (full and os.path.isfile(os.path.join(full, "master.py"))
             and os.path.isfile(os.path.join(full, "modules", "calc.py"))):
         sys.exit("no economicspace checkout at %s (from %s): it has no "
@@ -50,10 +64,27 @@ def find_model(argv, env, here):
     return full
 
 
+def find_records(argv, env, here):
+    """The spaceruns checkout with the ledger, or None when none is beside this
+    repository and none was named; a wrong name exits."""
+    full, how = _named(argv, env, _RUNS_FLAG, _RUNS_ENV,
+                       os.path.join(here, os.pardir, "spaceruns"))
+    if full and os.path.isfile(os.path.join(full, "history", "results.csv")):
+        return full
+    if how == "the default":
+        return None
+    sys.exit("no spaceruns checkout at %s (from %s): it has no "
+             "history/results.csv.\n%s" % (full or "an empty path", how, _RUNS_WAYS))
+
+
 MODEL = find_model(sys.argv[1:], os.environ, HERE)
 RECORDS = os.path.join(MODEL, "campaign")
 # For the processes `--sweep` and `--every-winner` start, wherever they run.
 os.environ[_ENV] = MODEL
+_RUNS = find_records(sys.argv[1:], os.environ, HERE)
+LEDGER = os.path.join(_RUNS, "history", "results.csv") if _RUNS else ""
+if _RUNS:
+    os.environ[_RUNS_ENV] = _RUNS
 # The model puts `asteroid_pipeline` in the current folder unless told
 # otherwise, so started from here it would read, and make, an empty one.
 os.environ.setdefault("ASTEROID_PIPELINE_OUTPUT_DIR",
@@ -62,6 +93,12 @@ for _root in (MODEL, HERE):
     while _root in sys.path:
         sys.path.remove(_root)
     sys.path.insert(0, _root)
+
+
+def ledger():
+    """The campaign ledger's path, or exit saying how to name one."""
+    return LEDGER or sys.exit("the campaign ledger is in the spaceruns "
+                              "repository.\n" + _RUNS_WAYS)
 
 
 def given(path):

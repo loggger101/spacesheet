@@ -33,6 +33,11 @@ falls through to the next. No package is pinned here: importing the checkout's
 that checkout pins. The worksheet only reads the checkout, and writes its pages
 here.
 
+`--cell` also needs the campaign ledger, which is in
+[spaceruns](https://github.com/loggger101/spaceruns): `--records PATH`, else
+`SPACERUNS_DIR`, else a folder named `spaceruns` beside this one. Nothing else
+does, so that folder may be missing.
+
 ## Running it
 
 ```

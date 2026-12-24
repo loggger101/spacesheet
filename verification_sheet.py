@@ -11297,7 +11297,7 @@ def sweep(args):
 def main(argv=None):
     """Pick the mission, derive it, and write the worksheet."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--economicspace", type=roots.given, metavar="PATH", help="the checkout to read; see roots.py")
+    ap.add_argument("--economicspace", type=roots.given, metavar="PATH", help="the checkout to read; see roots.py"); ap.add_argument("--records", metavar="PATH", help="the spaceruns checkout, for --cell; see roots.py")
     ap.add_argument("--catalog", default=None, help="a Stage 4 output to document (.csv or .csv.gz)")
     ap.add_argument("--cell", default=None,
                     help="an archived campaign cell, by ledger name")
