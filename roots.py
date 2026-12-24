@@ -68,7 +68,7 @@ def given(path):
     return MODEL
 
 
-def _under(path, base):
+def under(path, base):
     """`path` relative to `base` with forward slashes, or None when outside."""
     path, base = os.path.abspath(path), os.path.abspath(base)
     if os.path.splitdrive(path)[0].lower() != os.path.splitdrive(base)[0].lower():
@@ -80,7 +80,7 @@ def _under(path, base):
 def label(path):
     """`path` as a page prints it, or None when it is in neither repository."""
     for name, base in (("spacesheet", HERE), ("economicspace", MODEL)):
-        rel = _under(path, base)
+        rel = under(path, base)
         if rel is not None:
             return name if rel == "." else "%s/%s" % (name, rel)
     return None

@@ -3989,7 +3989,7 @@ def s_footer(out):
              '<span class="small"><code>%s</code></span>.'
              % esc(", ".join(c["names"]))) if c.get("names") else "",
         '<p class="colophon small">Generated %s by '
-        '<code>campaign/worked_calculation.py</code> from source '
+        '<code>spacesheet/worked_calculation.py</code> from source '
         '<code>%s</code>, calc %s. Re-run it and every figure above moves '
         'with the model.</p>'
         % (datetime.date.today().isoformat(), esc(out["cell"]),
@@ -4318,7 +4318,7 @@ def document(out):
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<meta name="generator" content="campaign/worked_calculation.py">'
+        '<meta name="generator" content="spacesheet/worked_calculation.py">'
         '<meta name="description" content="%s">'
         '<title>Worked calculation: %s</title><style>%s</style></head><body>'
         '%s%s</body></html>\n'

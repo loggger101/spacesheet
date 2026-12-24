@@ -42,10 +42,10 @@ one insertion away from pointing at the wrong line, silently.  A caller names
 a step with a short KEY and cites other steps by key; the display tag is the
 position, and `Worksheet.step` refuses a key it has not seen registered.
 
-    py campaign/verification_sheet.py                     # the best case on disk
-    py campaign/verification_sheet.py --pdf               # and print it
-    py campaign/verification_sheet.py --catalog X.csv.gz  # a named source
-    py campaign/verification_sheet.py --cell NAME         # an archived cell
+    py verification_sheet.py                     # the best case on disk
+    py verification_sheet.py --pdf               # and print it
+    py verification_sheet.py --catalog X.csv.gz  # a named source
+    py verification_sheet.py --cell NAME         # an archived cell
 """
 import argparse
 import datetime
@@ -57,9 +57,9 @@ import sys
 
 import pandas as pd
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import roots   # before any package import; see worked_calculation
+ROOT = roots.MODEL
+HERE = roots.HERE
 
 import worked_calculation as W
 import worked_calculation_doc as D
@@ -292,7 +292,7 @@ class Worksheet(object):
 
 
 # ------------------------------------------------------------- provenance
-# THE CITATIONS ARE READ, NOT LISTED.  CITATIONS.md's own section 7 says this
+# THE CITATIONS ARE READ, NOT LISTED.  economicspace/CITATIONS.md's own section 7 says this
 # repo does not duplicate sources, it says where they are: the `notes` field
 # of each spacecost row, the price-source columns of the Module 2 catalog,
 # and the provenance columns Stage 1 writes.  A hand-maintained list of
@@ -399,15 +399,15 @@ _HERE = {"files": {}, "rows": {}}
 
 
 def loc_path(path):
-    """`path` as the page prints it: from the repository root when inside it,
+    """`path` as the page prints it: under its repository's name when in one,
     from site-packages when it is an installed package's, else whole."""
     path = os.path.abspath(str(path))
-    for base, prefix in ((ROOT, ""), (_PURELIB, _SITE)):
-        rel = os.path.relpath(path, base)
-        if (os.path.splitdrive(path)[0].lower()
-                == os.path.splitdrive(base)[0].lower()
-                and not rel.startswith("..")):
-            return prefix + rel.replace(os.sep, "/")
+    ours = roots.label(path)
+    if ours is not None:
+        return ours
+    rel = roots.under(path, _PURELIB)
+    if rel is not None:
+        return _SITE + rel
     return path.replace(os.sep, "/")
 
 
@@ -418,7 +418,7 @@ def resolve_loc(text):
         return os.path.join(_PURELIB, *text[len(_SITE):].split("/"))
     if os.path.isabs(text):
         return text
-    return os.path.join(ROOT, *text.split("/"))
+    return roots.resolve(text) or os.path.join(ROOT, *text.split("/"))
 
 
 def same_file(a, b):
@@ -633,7 +633,7 @@ def run_cell(out, column):
 
 
 # WHAT THE LINE ITSELF SAYS ITS NUMBER RESTS ON.  This repository cites a
-# value's source on the row that carries it (CITATIONS.md section 7): for a
+# value's source on the row that carries it (economicspace/CITATIONS.md section 7): for a
 # constant, the comment written over or beside its assignment.  A page that
 # cited the line and not the comment sent a reviewer to a file to find out
 # whether anything stood behind the number, so the comment's sentences that
@@ -772,7 +772,7 @@ def calc_path():
 
 
 def derivation_path():
-    """campaign/worked_calculation.py, the derivation this page renders."""
+    """spacesheet/worked_calculation.py, the derivation this page renders."""
     return os.path.abspath(W.__file__)
 
 
@@ -822,7 +822,7 @@ def since_frozen(table, name):
     asteroid_pipeline/transportation/, by path: the frozen row is the value,
     and this is what the same row says now.
     """
-    if not str(_FROZEN_SET["from"] or "").startswith("campaign/stage3"):
+    if not str(_FROZEN_SET["from"] or "").startswith("spacesheet/frozen/stage3"):
         return ""
     live = os.path.join(ROOT, "asteroid_pipeline", "transportation", table)
     if not os.path.exists(live):
@@ -834,7 +834,7 @@ def since_frozen(table, name):
     if not note:
         return ""
     return ("<span class='now'>Read from a frozen set "
-            "(campaign/stage3/PROVENANCE.md records its corrections).  The "
+            "(spacesheet/frozen/stage3/PROVENANCE.md records its corrections).  The "
             "current Stage 3 table, <code>%s</code>, row <i>%s</i>, now "
             "reads: %s  Quoted for its scope and limits; the value here is "
             "the frozen row's.</span>"
@@ -846,7 +846,7 @@ def since_frozen(table, name):
 # only as current as the pin: spacecost 0.17.1's tank row read as the frozen
 # one does, the fix landing in 0.18.4 (pinned since master v1.86.0, at
 # v0.19.0).  The page still says what
-# campaign/stage3/PROVENANCE.md records, in a 'now' span that part 18
+# spacesheet/frozen/stage3/PROVENANCE.md records, in a 'now' span that part 18
 # strips before it looks for a source: a correction is not backing.
 _FROZEN_CORRECTION = {
     "Propellant tank recurring cost":
@@ -860,12 +860,12 @@ _FROZEN_CORRECTION = {
 
 def frozen_correction(category):
     """PROVENANCE.md's correction to a frozen row, when the page reads one."""
-    if not str(_FROZEN_SET["from"] or "").startswith("campaign/stage3"):
+    if not str(_FROZEN_SET["from"] or "").startswith("spacesheet/frozen/stage3"):
         return ""
     why = _FROZEN_CORRECTION.get(category)
     if not why:
         return ""
-    return ("  <span class='now'>campaign/stage3/PROVENANCE.md records this "
+    return ("  <span class='now'>spacesheet/frozen/stage3/PROVENANCE.md records this "
             "frozen row as %s</span>" % D.esc(why))
 
 
@@ -876,7 +876,7 @@ def frozen_hydrolox(C, value):
     names NASA contracts and no contract, so it is described, not quoted,
     and part 18 keeps the flag."""
     import spacecost.delivery as sd
-    if not str(_FROZEN_SET["from"] or "").startswith("campaign/stage3"):
+    if not str(_FROZEN_SET["from"] or "").startswith("spacesheet/frozen/stage3"):
         return ""
     path = C.get("files", {}).get("propellants_file")
     if not (path and os.path.exists(path)):
@@ -889,7 +889,7 @@ def frozen_hydrolox(C, value):
         return ""
     return ("  <span class='src'>That frozen row's LH2 base and handling "
             "overhead name no contract, and no blend calculation is given "
-            "(campaign/stage3/PROVENANCE.md).</span>")
+            "(spacesheet/frozen/stage3/PROVENANCE.md).</span>")
 
 
 # WHAT AN M-CLASS FALLBACK IS, for a body that was not measured.  Written for
@@ -1331,7 +1331,7 @@ def cite_entry(path, name, key):
             + comment_cites(path, line))
 
 
-# WHAT A STAGE 2 COLUMN'S VALUE IS, AS campaign/stage2/PROVENANCE.md RECORDS IT
+# WHAT A STAGE 2 COLUMN'S VALUE IS, AS spacesheet/frozen/stage2/PROVENANCE.md RECORDS IT
 # (General_Research rc-634 to rc-655).  A Stage 2 row's notes describe the
 # mineral and its price source is one catch-all label, so the page cannot
 # quote a source for these columns: it says what the value is and what its
@@ -1339,7 +1339,7 @@ def cite_entry(path, name, key):
 # so a release that moves a number loses the sentence instead of keeping a
 # stale one; the market ceilings also on the destination, whose budget they
 # split.  Printed in a 'now' span, which part 18 strips before it looks for a
-# source: a recorded limit is not backing, and campaign/published.csv is what
+# source: a recorded limit is not backing, and spacesheet/published.csv is what
 # sets a published figure beside the value.
 _FE_NI = ("kamacite", "taenite", "nickel-iron")
 _SILICATES = ("olivine", "enstatite", "plagioclase", "silicates")
@@ -1446,7 +1446,7 @@ def _same(a, b):
 
 
 def stage2_limits(C, column, name):
-    """campaign/stage2/PROVENANCE.md's entry for row `name`'s `column`, or ''."""
+    """spacesheet/frozen/stage2/PROVENANCE.md's entry for row `name`'s `column`, or ''."""
     if column not in _STAGE2_COLUMNS:
         return ""
     minerals = C.get("minerals")
@@ -1480,7 +1480,7 @@ def stage2_limits(C, column, name):
                 break
     if not why:
         return ""
-    return ("  <span class='now'>campaign/stage2/PROVENANCE.md records this "
+    return ("  <span class='now'>spacesheet/frozen/stage2/PROVENANCE.md records this "
             "value as %s</span>" % D.esc(why))
 
 
@@ -2344,7 +2344,7 @@ UTILITY_NOTE = (
     "<span class='src'>How much of the launch cost avoided this commodity "
     "captures.  The utility factors are engineering judgements rather than "
     "measurements and are the softest assumption in the pipeline; "
-    "CITATIONS.md says outright that there is nothing to cite, because they "
+    "economicspace/CITATIONS.md says outright that there is nothing to cite, because they "
     "are a dial.  Every per-destination override runs DOWNWARD, against what "
     "the destination can dig up for itself.</span>")
 
@@ -3186,16 +3186,16 @@ def part_prices(S, out):
 
 # --------------------------------------------------------- the dial ledger
 def repo_path(path):
-    """A path as the page prints it: relative to the repository when inside it.
+    """A path as the page prints it: under its repository's name when in one.
 
     The config holds absolute paths, which name the machine rather than the
     file and cannot wrap; relative, they say which file to open in a clone.
     """
     path = str(path)
     if os.path.isabs(path):
-        rel = os.path.relpath(path, ROOT)
-        if not rel.startswith(".."):
-            return rel.replace(os.sep, "/")
+        ours = roots.label(path)
+        if ours is not None:
+            return ours
     return path
 
 
@@ -3348,8 +3348,8 @@ def part_constants(S, out):
           cite_here("G0", "The CODATA standard gravity, exact by "
                     "definition."))
     # The sources below were read off the documents on 2026-10-19 and agree
-    # with the constants to the figures each publishes; CITATIONS.md section
-    # 4 lists them.
+    # with the constants to the figures each publishes; this repository's
+    # CITATIONS.md lists them.
     S.put("mu_E", "mu_E", "Earth gravitational parameter", W.MU_EARTH,
           "km3/s2", cite_here("MU_EARTH", "The IERS Conventions (2010), "
                               "IERS Technical Note 36, Table 1.1: GM = "
@@ -8857,15 +8857,15 @@ def set_catch_all(minerals):
     _CATCH_ALL["label"] = (labels.pop() if len(labels) == 1
                            and col.notna().all() and len(col) > 1 else None)
 
-# The surveys behind every Stage 1 column, as CITATIONS.md section 1 lists
+# The surveys behind every Stage 1 column, as economicspace/CITATIONS.md section 1 lists
 # them.  A pointer to that file, not a second bibliography: the catalog does
 # not say which survey supplied which column, so the page says what it can.
 SURVEYS = ("the Stage 1 catalog this run read, compiled from JPL "
            "SBDB, IMCCE SsODNet/ssoBFT (Berthier et al. 2023), NEOWISE "
            "Diameters and Albedos V2.0 (Mainzer et al. 2019) and MP3C; "
-           "<b>CITATIONS.md</b> section 1")
+           "<b>economicspace/CITATIONS.md</b> section 1")
 COMPOSITION = ("the meteorite analogue the Stage 1 catalog's mineralogy cites for "
-               "this taxonomy class; <b>CITATIONS.md</b> section 1, "
+               "this taxonomy class; <b>economicspace/CITATIONS.md</b> section 1, "
                "<i>Mineral composition</i>")
 
 # THE RELATIONS A STEP USES THAT A PUBLISHED WORK STATES.  Matched on the
@@ -8873,7 +8873,7 @@ COMPOSITION = ("the meteorite analogue the Stage 1 catalog's mineralogy cites fo
 # same way, and printed BESIDE THE EQUATION as well as in the backing part: a
 # reader checking a line should not have to know that a second table says
 # where its relation comes from.  Each work is named by the short form
-# `bibliography` derives from CITATIONS.md section 4, where the full entry
+# `bibliography` derives from this repository's CITATIONS.md, where the full entry
 # lives once; a name that entry does not give is refused at build, and the
 # references part prints each work the page cites in full.  Where the
 # relation has an originating paper it is named first, then the textbook a
@@ -8971,7 +8971,7 @@ def bib_short(entry):
 def bibliography():
     """{short form: (the full entry as HTML, its title)}, read once."""
     if not _BIB:
-        text = open(os.path.join(ROOT, "CITATIONS.md"),
+        text = open(os.path.join(HERE, "CITATIONS.md"),
                     encoding="utf-8").read()
         if BIB_HEADING not in text:
             raise AssertionError("CITATIONS.md has no %r" % BIB_HEADING)
@@ -9167,7 +9167,7 @@ def live_row_sources(loc, value):
     """
     table = os.path.basename(loc.get("path") or "")
     if (table not in _LOADER_OF or not loc.get("row") or
-            not str(loc.get("path")).startswith("campaign/stage3")):
+            not str(loc.get("path")).startswith("spacesheet/frozen/stage3")):
         return None
     live = os.path.join(ROOT, "asteroid_pipeline", "transportation", table)
     if not os.path.exists(live) or not isinstance(value, numbers.Real):
@@ -9189,18 +9189,18 @@ def live_row_sources(loc, value):
 
 
 # THE NEAREST PUBLISHED FIGURE FOR EVERY VALUE NO WORK STATES.  Read from
-# campaign/published.csv, one line per value: the work (listed in full in
-# CITATIONS.md section 4), the page or table, the figure as a range, and what
+# spacesheet/published.csv, one line per value: the work (listed in full in
+# this repository's CITATIONS.md), the page or table, the figure as a range, and what
 # it measured.  `states` lines measure the same quantity, `near` ones another
 # product or boundary, `setting` ones mark a choice about the search and not a
 # fact about the world, and `none` says a search found nothing.  The verdict
 # is worked out here from the numbers, never typed there.
-PUBLISHED_CSV = os.path.join(ROOT, "campaign", "published.csv")
+PUBLISHED_CSV = os.path.join(HERE, "published.csv")
 _PUBLISHED = {}
 
 
 def published_lines():
-    """{key: [line, ...]} of campaign/published.csv, read once."""
+    """{key: [line, ...]} of spacesheet/published.csv, read once."""
     if not _PUBLISHED:
         import csv
         with open(PUBLISHED_CSV, encoding="utf-8", newline="") as fh:
@@ -9214,7 +9214,7 @@ def published_lines():
         unknown = sorted(works - set(bibliography()))
         if unknown:
             raise AssertionError("published.csv names %s, which CITATIONS.md "
-                                 "section 4 does not list" % unknown)
+                                 "does not list" % unknown)
     return _PUBLISHED
 
 
@@ -9272,8 +9272,8 @@ def dead_keys(keys=None):
     def names(pattern, column):
         """Every `column` entry of a Stage 3 table, live or frozen."""
         found = set()
-        for folder in ("campaign/stage3", "asteroid_pipeline/transportation"):
-            for path in glob.glob(os.path.join(ROOT, folder, "**", pattern),
+        for folder in ("spacesheet/frozen/stage3", "economicspace/asteroid_pipeline/transportation"):
+            for path in glob.glob(os.path.join(roots.resolve(folder), "**", pattern),
                                   recursive=True):
                 with open(path, encoding="utf-8-sig", newline="") as fh:
                     found |= set(r[column] for r in csv.DictReader(fh))
@@ -9286,7 +9286,7 @@ def dead_keys(keys=None):
              | set(vc.IN_SPACE_PROCESSING_KWH_PER_KG) | {"unlimited"})
     code = ""
     for path in (calc_path(), spacecost_delivery_path(), stage2_path(),
-                 os.path.join(ROOT, "campaign", "worked_calculation.py")):
+                 os.path.join(HERE, "worked_calculation.py")):
         with open(path, encoding="utf-8") as fh:
             code += fh.read()
 
@@ -9438,7 +9438,7 @@ def input_backing(row):
                 "records it") if who else SURVEYS)
     if base.startswith("mineral_value_catalog"):
         if "<i>in_space_utility</i>" in source:
-            return "needs", ("an engineering judgement: <b>CITATIONS.md</b> "
+            return "needs", ("an engineering judgement: <b>economicspace/CITATIONS.md</b> "
                              "section 7 records that there is nothing to "
                              "cite for a utility factor")
         if "terrestrial quote" in quantity:
@@ -9524,14 +9524,14 @@ def input_backing(row):
     found = named_sources(source)
     if found:
         return weighed(found, _v), "its citation names %s" % quoted(found)
-    if where.startswith("campaign/worked_calculation.py"):
+    if where.startswith("spacesheet/worked_calculation.py"):
         return "needs", "a constant fixed in the derivation's own source, "\
                         "with no reference given"
     for loc in locs[1:]:
         now = live_row_sources(loc, _v)
         if now:
             return now
-    if where.startswith(("modules/", _SITE)):
+    if where.startswith(("economicspace/modules/", _SITE)):
         return "needs", "the model's own constant, with no reference given"
     return "needs", "the row's notes name no published source"
 
@@ -9847,7 +9847,7 @@ def part_references(S, out):
                 for work in (found[1] if found else ()):
                     used.setdefault(work, []).append(r[1])
             elif r[0] == "input":
-                # A figure of campaign/published.csv set beside the value.
+                # A figure of spacesheet/published.csv set beside the value.
                 for work in bibliography():
                     if 'href="#%s"' % bib_anchor(work) in str(r[6]):
                         used.setdefault(work, []).append(r[1])
@@ -9865,7 +9865,7 @@ def part_references(S, out):
             used[work] = []
     S.part("references", "References",
            "The published works this page names an equation or a constant "
-           "by, in full, as CITATIONS.md section 4 lists them.  Beside each, "
+           "by, in full, as spacesheet/CITATIONS.md lists them.  Beside each, "
            "the steps that use a relation it states and the inputs a figure "
            "of its is set beside; a work with none is "
            "the source a constant's citation above quotes.  Every other "
@@ -10414,7 +10414,7 @@ _REVIEW_ID = (r"(?:General_Research|GR)(?:'s)?(?: record of)? rc-\d+"
               r"(?:(?:,| and|, and| to) rc-\d+)*")
 _OWN_NOTES = (
     # A path on this machine, down to the repository's own folder.
-    (re.compile(r"[A-Z]:[\\/](?:[^<>\s\\/]+[\\/])*economicspace[\\/]"), ""),
+    (re.compile(r"[A-Z]:[\\/](?:[^<>\s\\/]+[\\/])*(economicspace|spacesheet)[\\/]"), r"\1/"),
     (re.compile(r"\s*\((?:%s)\)" % _REVIEW_ID), ""),
     (re.compile(r"[;,]\s*(?:%s)(?=[);.,])" % _REVIEW_ID), ""),
     (re.compile(r"\s*\((?:%s)[;,]\s*" % _REVIEW_ID), " ("),
@@ -10555,7 +10555,7 @@ def footer(out, sheet):
            if unchecked else "no line is prose rather than arithmetic"))
     bits.append(
         "<p>Every figure above is derived by "
-        "<code>campaign/worked_calculation.py</code> and then compared, "
+        "<code>spacesheet/worked_calculation.py</code> and then compared, "
         "column by column, against the row the pipeline actually produced: "
         "<span class='ok'>%d quantities, %d bit-exact, %d within %g, "
         "%d differing</span>, %s.  The worksheet adds no arithmetic of its "
@@ -10635,30 +10635,30 @@ def footer(out, sheet):
                    % D.esc(", ".join(sorted(sheet.tag[k]
                                             for k in loose_in))),
                    len(loose_step)))
-    bits.append("<p>Generated %s from <code>%s</code> at economicspace "
+    bits.append("<p>Generated %s from <code>%s</code> at spacesheet commit <code>%s</code> and economicspace "
                 "commit <code>%s</code>.  Re-run "
-                "<code>py campaign/verification_sheet.py</code> and every "
+                "<code>py verification_sheet.py</code> and every "
                 "figure moves with the model.</p>"
                 % (datetime.date.today().isoformat(), D.esc(out["cell"]),
-                   D.esc(source_commit())))
+                   D.esc(source_commit(HERE)), D.esc(source_commit(ROOT))))
     bits.append("</div>")
     return "".join(bits)
 
 
-def source_commit():
-    """The checkout's commit, with a mark when it has uncommitted edits.
+def source_commit(cwd):
+    """The commit of the checkout at `cwd`, with a mark when it has uncommitted edits.
 
-    CITATIONS.md section 8 asks a quoted result for its git commit beside
+    economicspace/CITATIONS.md section 8 asks a quoted result for its git commit beside
     the release identifiers the header prints (General_Research rc-782).
     A tree with no git answers \"unknown\", which is what it is.
     """
     import subprocess
     try:
-        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd,
                              capture_output=True, text=True, timeout=30,
                              check=True).stdout.strip()
         dirty = subprocess.run(["git", "status", "--porcelain",
-                                "--untracked-files=no"], cwd=ROOT,
+                                "--untracked-files=no"], cwd=cwd,
                                capture_output=True, text=True, timeout=30,
                                check=True).stdout.strip()
     except (OSError, subprocess.SubprocessError):
@@ -11289,8 +11289,8 @@ def sweep(args):
 def main(argv=None):
     """Pick the mission, derive it, and write the worksheet."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--catalog", default=None,
-                    help="a Stage 4 output to document (.csv or .csv.gz)")
+    ap.add_argument("--economicspace", type=roots.given, metavar="PATH", help="the checkout to read; see roots.py")
+    ap.add_argument("--catalog", default=None, help="a Stage 4 output to document (.csv or .csv.gz)")
     ap.add_argument("--cell", default=None,
                     help="an archived campaign cell, by ledger name")
     ap.add_argument("--designation", default=None,

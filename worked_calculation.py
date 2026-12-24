@@ -67,12 +67,12 @@ body is still the failure this file exists to prevent; what stops it is now the
 derivation reading its terms off the ROW, every one of them with a compared
 column behind it, rather than a constant somebody has to remember to move.
 
-    py campaign/worked_calculation.py            # derive, check, write the HTML
-    py campaign/worked_calculation.py --pdf      # and render it with Chrome
-    py campaign/worked_calculation.py --verify   # derive and check, write nothing
-    py campaign/worked_calculation.py --audit    # and audit the page for completeness
-    py campaign/worked_calculation.py --cell X   # a named cell, guard bypassed
-    py campaign/worked_calculation.py --sweep    # one mission per architecture
+    py worked_calculation.py            # derive, check, write the HTML
+    py worked_calculation.py --pdf      # and render it with Chrome
+    py worked_calculation.py --verify   # derive and check, write nothing
+    py worked_calculation.py --audit    # and audit the page for completeness
+    py worked_calculation.py --cell X   # a named cell, guard bypassed
+    py worked_calculation.py --sweep    # one mission per architecture
 """
 import argparse
 import csv
@@ -84,17 +84,17 @@ import re
 import subprocess
 import sys
 
+import roots     # first: it puts the economicspace checkout on sys.path
+import ui_meta   # noqa: F401  these two hold spacecost, spacevalue and samebytes
+import master    # noqa: F401  to the checkout's own pins, so they come before any
 import pandas as pd
 import spacecost
 import spacecost.delivery as _sd
-# Comparison reads go through samebytes' `read_exact`: `float_precision=
-# "round_trip"`, the one argument a comparison cannot do without.
-from samebytes.frames import read_exact  # noqa: E402
+from samebytes.frames import read_exact   # float_precision="round_trip"
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CAMP = os.path.join(ROOT, "campaign")
+ROOT = roots.MODEL
+CAMP = roots.RECORDS
 LEDGER = os.path.join(CAMP, "results.csv")
-sys.path.insert(0, ROOT)
 
 # The live catalog a Stage 4 run leaves behind.  This is the DEFAULT source:
 # "the best case of the run you just did" is the question this script answers,
@@ -351,7 +351,7 @@ def unseen_archives():
         if not name.endswith(".csv.gz"):
             continue
         if name[:-len(".csv.gz")] not in known:
-            out.append(os.path.join("campaign", "cells", name))
+            out.append(os.path.join(cells, name))
     return out
 
 
@@ -509,7 +509,7 @@ def gross_minerals(minerals):
     GROSS PRICE, so a table missing the column is the wrong table, not a
     missing feature.  It happened on 2026-10-05: the v1.40.0 `mars_surface`
     cell read a 1.12.0 table replayed into its run directory, nothing under
-    `campaign/stage2/` carried one, and `mineral_catalog_for` fell back to the
+    `spacesheet/frozen/stage2/` carried one, and `mineral_catalog_for` fell back to the
     2026-09-09 campaign table (1.9.0).  That used to be a bare `KeyError`;
     it is a refusal that says which table and what to freeze.
     """
@@ -520,7 +520,7 @@ def gross_minerals(minerals):
                  "Stage 2 table chosen for it is mineral_value %s, which "
                  "carries no price before the refining deduction.\n  The run "
                  "read a later table that is not on disk where this script "
-                 "looks: freeze it as\n  campaign/stage2/mineral_value-<ver>/"
+                 "looks: freeze it as\n  spacesheet/frozen/stage2/mineral_value-<ver>/"
                  "mineral_value_catalog.<destination>.csv" % ver)
     table = minerals.copy()
     table[NET_PRICE_COL] = table["price_usd_per_kg"]
@@ -1377,12 +1377,12 @@ def _table_date(path):
 # DIFFERed).  The date a table became readable is the later of its own date
 # and the day this repository first installed it, which these registers hold:
 # a price release by its tag, live Stage 3 tables by the data contract they
-# are stamped with (frozen sets under campaign/stage3/ keep their own dates).
+# are stamped with (frozen sets under spacesheet/frozen/stage3/ keep their own dates).
 # An installed release or live stamp that is not listed is a refusal, so the
 # next repin cannot forget its line.
 #
 # ⚠️  A FROZEN STAGE 3 SET IS DATED BY ITS STAMP TOO.  master v1.86.0 froze
-# the spacecost v0.17.1 tables as `campaign/stage3/spacecost-0.17.1/`, built
+# the spacecost v0.17.1 tables as `spacesheet/frozen/stage3/spacecost-0.17.1/`, built
 # from the same `fuel-2026-10-17` snapshot as `spacecost-0.14.0/`, so the two
 # carry one `catalog_date` and a row from between the repins would have taken
 # whichever sorts last.  A frozen set whose stamp is listed here is dated by
@@ -1454,10 +1454,10 @@ def _effective_date(path):
 
 
 def _is_frozen_stage3_set(path):
-    """True for a table in a `campaign/stage3/spacecost-*/` frozen set."""
+    """True for a table in a `spacesheet/frozen/stage3/spacecost-*/` frozen set."""
     folder = os.path.dirname(os.path.abspath(path))
     return (os.path.basename(folder).startswith("spacecost-")
-            and os.path.dirname(folder) == os.path.abspath(os.path.join(CAMP, "stage3")))
+            and os.path.dirname(folder) == os.path.abspath(os.path.join(roots.FROZEN, "stage3")))
 
 
 def _master_calc_config():
@@ -1600,10 +1600,10 @@ def mineral_catalog_for(dest, archived=None):
     import master
     rec = recorded_inputs(archived)
     if rec:
-        path = os.path.join(CAMP, "stage2", rec[0],
+        path = os.path.join(roots.FROZEN, "stage2", rec[0],
                             "mineral_value_catalog.%s.csv" % dest)
         if os.path.exists(path):
-            return path, ("campaign/stage2/%s, the table this run's record "
+            return path, ("spacesheet/frozen/stage2/%s, the table this run's record "
                           "names" % rec[0])
     live = os.path.join(ROOT, "asteroid_pipeline",
                         master.CALC_CONFIG.mineral_catalog_file)
@@ -1614,19 +1614,19 @@ def mineral_catalog_for(dest, archived=None):
                 and run_could_read(archived, live)):
             return live, "the live Stage 2 catalog"
     # ✅  MORE THAN ONE FROZEN EPOCH, as Stage 3 has (`transport_tables_for`).
-    # `campaign/stage2/` itself is the 2026-09-09 campaign set; each
+    # `spacesheet/frozen/stage2/` itself is the 2026-09-09 campaign set; each
     # `mineral_value-*` subdirectory is a later table frozen before the Stage 2
     # re-run that replaced it (`mineral_value-1.10.0/`, frozen 2026-09-29 when
     # 1.11.0 re-priced the live table).  A row reads the NEWEST set its run
     # could have read, and a row older than every set the oldest.
-    root = os.path.join(CAMP, "stage2")
+    root = os.path.join(roots.FROZEN, "stage2")
     name = "mineral_value_catalog.%s.csv" % dest
-    sets = [(os.path.join(root, name), "campaign/stage2, frozen 2026-09-09")]
+    sets = [(os.path.join(root, name), "spacesheet/frozen/stage2, frozen 2026-09-09")]
     if os.path.isdir(root):
         for sub in sorted(os.listdir(root)):
             if sub.startswith("mineral_value-"):
                 sets.append((os.path.join(root, sub, name),
-                             "campaign/stage2/%s, frozen %s"
+                             "spacesheet/frozen/stage2/%s, frozen %s"
                              % (sub, sub.replace("-", " "))))
     # ✅  AND THE PRICE RELEASES.  Since master v1.59.0 Stage 2 installs a
     # published spacevalue release and caches all of it, every destination,
@@ -1676,14 +1676,14 @@ def transport_tables_for(archived=None):
     per destination, so they never needed choosing -- until spacecost v0.4.0
     re-audited the launch table and Falcon Heavy (reusable side cores), the
     commonest vehicle in the campaign, went from 57 t to LEO to 30 t.  A run
-    older than the live tables is derived against `campaign/stage3/`, the
+    older than the live tables is derived against `spacesheet/frozen/stage3/`, the
     spacecost 0.3.x vehicles, propellants and ops the campaign flew; see
     `run_could_read`.  Three propellant prices in that set are the 2026-09-17
     refetch, which does not matter: the outbound price is recovered from the
     row anyway (`run_propellant_price`).
 
     ✅  AND THERE IS MORE THAN ONE FROZEN SET NOW, KEYED BY WHEN IT WAS
-    WRITTEN.  `campaign/stage3/` itself is the 0.3.x epoch; each
+    WRITTEN.  `spacesheet/frozen/stage3/` itself is the 0.3.x epoch; each
     `spacecost-*` subdirectory is a later one (`spacecost-0.4.0/`, frozen when
     spacecost v0.5.0 was adopted on disk on 2026-09-28).  A row reads the NEWEST set its
     run could have read, which is the one that was live while it ran.  A row
@@ -1694,21 +1694,21 @@ def transport_tables_for(archived=None):
     import master
     cfg = master.CALC_CONFIG
     rec = recorded_inputs(archived)
-    if rec and os.path.exists(os.path.join(CAMP, "stage3", rec[1],
+    if rec and os.path.exists(os.path.join(roots.FROZEN, "stage3", rec[1],
                                            cfg.launch_vehicles_file)):
-        return (os.path.join(CAMP, "stage3", rec[1]),
-                "campaign/stage3/%s, the tables this run's record names"
+        return (os.path.join(roots.FROZEN, "stage3", rec[1]),
+                "spacesheet/frozen/stage3/%s, the tables this run's record names"
                 % rec[1])
     live = os.path.join(ROOT, "asteroid_pipeline", cfg.transportation_subdir)
     if run_could_read(archived, os.path.join(live, cfg.launch_vehicles_file)):
         return live, "the live Stage 3 tables"
-    root = os.path.join(CAMP, "stage3")
-    sets = [(root, "campaign/stage3, frozen spacecost 0.3.x")]
+    root = os.path.join(roots.FROZEN, "stage3")
+    sets = [(root, "spacesheet/frozen/stage3, frozen spacecost 0.3.x")]
     if os.path.isdir(root):
         for sub in sorted(os.listdir(root)):
             if sub.startswith("spacecost-"):
                 sets.append((os.path.join(root, sub),
-                             "campaign/stage3/%s, frozen %s"
+                             "spacesheet/frozen/stage3/%s, frozen %s"
                              % (sub, sub.replace("-", " "))))
     sets = [(d, label, _effective_date(os.path.join(d, cfg.launch_vehicles_file)))
             for d, label in sets
@@ -1739,7 +1739,7 @@ def reference_tables(dest, archived=None):
     tdir, transport_from = transport_tables_for(archived)
     minerals_path, minerals_from = mineral_catalog_for(dest, archived)
     for what, src in (("Stage 2", minerals_from), ("Stage 3", transport_from)):
-        if "frozen" in src:
+        if ", frozen " in src:
             print("  %s     %s: this run ended before the live tables were "
                   "written" % (what, src))
     # ⚠️  STAGE 1'S KEPT BUILDS ARE CHOSEN PER BODY, in `build` (see
@@ -6556,7 +6556,7 @@ def prose_numbers(path=None):
     """
     import ast
     if path is None:
-        path = os.path.join(CAMP, "worked_calculation_doc.py")
+        path = os.path.join(roots.HERE, "worked_calculation_doc.py")
     with open(path, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     token = re.compile(r"(?<![\w.#-])\d[\d,]*(?:\.\d+)?(?![\w])")
@@ -7359,8 +7359,8 @@ def main():
     # sweep whose live-catalog job silently documented an archived cell.
     ap.add_argument("--catalog", default=None,
                     help="a Stage 4 output catalog (default: the last run's)")
-    ap.add_argument("--cell",
-                    help="a campaign cell archive instead of a live catalog")
+    ap.add_argument("--economicspace", type=roots.given, metavar="PATH", help="the checkout to read; see roots.py")
+    ap.add_argument("--cell", help="a campaign cell archive instead of a live catalog")
     ap.add_argument("--designation",
                     help="document this body instead of the run's best case")
     ap.add_argument("--pdf", action="store_true", help="also render the PDF")
@@ -7368,7 +7368,7 @@ def main():
                     help="derive and check only; write nothing")
     ap.add_argument("--audit", action="store_true",
                     help="also audit the rendered page for completeness")
-    ap.add_argument("--out", default=os.path.join(CAMP, "worked_calculation"),
+    ap.add_argument("--out", default=os.path.join(roots.HERE, "worked_calculation"),
                     help="output path without an extension")
     ap.add_argument("--sweep", action="store_true",
                     help="derive one mission per architecture on disk and "

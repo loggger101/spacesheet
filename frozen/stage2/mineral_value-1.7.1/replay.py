@@ -14,14 +14,14 @@ Two proofs, and the second is the one that matters:
      in every column but `catalog_date`, or the script exits 1;
   2. every 2026-08 archive cell derives against these tables with 0 DIFFER on
      the compared columns, gross value and revenue among them
-     (`campaign/verification_sheet.py --check --catalog <cell>`).
+     (`spacesheet/verification_sheet.py --check --catalog <cell>`).
 
 The four rebuilt files carry `catalog_date` 2026-08-23, the date their
 contents are priced at and the date the originals were written, so
 `worked_calculation.run_could_read` offers them to exactly the rows that ran
 on them.  Run it to confirm the four committed files are what it builds:
 
-    py campaign/stage2/mineral_value-1.7.1/replay.py
+    py frozen/stage2/mineral_value-1.7.1/replay.py
 """
 import contextlib
 import importlib.util
@@ -34,7 +34,9 @@ import tempfile
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
+import roots  # noqa: E402
+ROOT = roots.MODEL
 COMMIT = "bf1f43d"
 DESTS = ("cislunar", "lunar_surface", "leo", "mars_surface", "earth_surface")
 DATE = "2026-08-23"

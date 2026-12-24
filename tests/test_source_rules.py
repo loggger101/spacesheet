@@ -1,0 +1,51 @@
+"""Rules the three scripts' own source is held to."""
+import pathlib
+import re
+
+import pytest
+
+import roots
+
+HERE = pathlib.Path(roots.HERE)
+SCRIPTS = ("worked_calculation.py", "worked_calculation_doc.py", "verification_sheet.py")
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_no_old_locations(name):
+    """Nothing still names a moved file by the folder it left."""
+    text = (HERE / name).read_text(encoding="utf-8")
+    old = re.findall(
+        r"campaign/(?:stage[23]|worked_calculation|verification_sheet|published)", text)
+    assert old == []
+
+
+def test_reader_filter_keeps_the_prefix():
+    """A path on this machine prints as the repository's own, not a bare tail."""
+    import verification_sheet as V
+    machine = "C:\\Users\\x\\GitHub\\"
+    assert (V.for_a_reader(machine + "economicspace\\modules/calc.py")
+            == "economicspace/modules/calc.py")
+    assert V.for_a_reader(machine + "spacesheet\\published.csv") == "spacesheet/published.csv"
+    assert (V.for_a_reader("spacesheet/frozen/stage3/x.csv")
+            == "spacesheet/frozen/stage3/x.csv")
+
+
+def test_a_printed_location_opens_its_file():
+    """`resolve_loc` is the inverse of `loc_path`, in every place a page cites."""
+    import verification_sheet as V
+    for path in (V.calc_path(), V.derivation_path(), V.cargo_path(), V.PUBLISHED_CSV):
+        assert V.same_file(V.resolve_loc(V.loc_path(path)), path)
+    assert V.loc_path(V.derivation_path()) == "spacesheet/worked_calculation.py"
+    assert V.loc_path(V.calc_path()) == "economicspace/modules/calc.py"
+
+
+def test_the_register_reads_this_repository():
+    """published.csv, the works it names and the keys it answers are all found.
+
+    The `row:` keys name Stage 3 rows, which a checkout that has run nothing
+    does not hold; `--self-test` covers them where the tables are.
+    """
+    import verification_sheet as V
+    keys = [k for k in V.published_lines() if not k.startswith("row:")]
+    assert keys
+    assert V.dead_keys(keys) == []
