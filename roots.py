@@ -119,8 +119,10 @@ def under(path, base):
 
 
 def label(path):
-    """`path` as a page prints it, or None when it is in neither repository."""
-    for name, base in (("spacesheet", HERE), ("economicspace", MODEL)):
+    """`path` as a page prints it, or None when it is in neither repository.
+    Where one repository holds the other, the inner one names it."""
+    for name, base in sorted((("spacesheet", HERE), ("economicspace", MODEL)),
+                             key=lambda pair: -len(os.path.abspath(pair[1]))):
         rel = under(path, base)
         if rel is not None:
             return name if rel == "." else "%s/%s" % (name, rel)
@@ -132,6 +134,12 @@ def resolve(text):
     name, _slash, rest = str(text).partition("/")
     base = {"spacesheet": HERE, "economicspace": MODEL}.get(name)
     return None if base is None else os.path.join(base, *rest.split("/"))
+
+
+def typed(text):
+    """argparse's type for a file: a label the tools printed becomes its path."""
+    path = resolve(text)
+    return path if path and os.path.isfile(path) and not os.path.isfile(text) else text
 
 
 def _release(stamp):

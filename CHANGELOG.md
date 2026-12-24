@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.2 (2026-12-24)
+
+What the review of the move left open. No equation or value changed.
+
+- **An installed package's file prints as `site-packages/...`** also when the
+  environment is a folder inside the checkout, and a checkout inside this
+  folder prints under its own name.
+- **`--every-winner` no longer fails on a row that is only newer** than the
+  worksheet; it says how many there were.
+- **`--catalog` takes the `economicspace/...` name the tools print.**
+- README says letter is the default paper, and the frozen tables' provenance
+  names the files where they are now.
+
 ## v0.2.1 (2026-12-24)
 
 - **The model's lines are cited in the file that holds them.** economicspace's

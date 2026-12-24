@@ -237,3 +237,24 @@ def test_the_ledger_is_the_records_repositorys(tmp_path):
                           text=True, env={**os.environ, "PYTHONIOENCODING": "utf-8",
                                           "SPACERUNS_DIR": str(runs(tmp_path / "r"))})
     assert done.stdout.strip().endswith("['x']"), done.stdout + done.stderr
+
+
+def test_a_checkout_inside_another_keeps_its_own_name(monkeypatch, tmp_path):
+    """The nearest repository names a file, whichever of the two holds the other."""
+    outer, inner = str(tmp_path), str(tmp_path / "inner")
+    for here, model, wanted in ((outer, inner, "economicspace"), (inner, outer, "spacesheet")):
+        monkeypatch.setattr(roots, "HERE", here)
+        monkeypatch.setattr(roots, "MODEL", model)
+        assert roots.label(os.path.join(inner, "a.py")) == wanted + "/a.py"
+
+
+def test_a_printed_label_may_be_typed_back(monkeypatch, tmp_path):
+    """`--catalog` takes what the tools print, and leaves anything else alone."""
+    monkeypatch.setattr(roots, "MODEL", str(tmp_path))
+    kept = tmp_path / "campaign" / "cells" / "a.csv.gz"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("")
+    assert same(roots.typed("economicspace/campaign/cells/a.csv.gz"), kept)
+    assert roots.typed(str(kept)) == str(kept)
+    for absent in ("economicspace/campaign/cells/b.csv.gz", "b.csv.gz"):
+        assert roots.typed(absent) == absent

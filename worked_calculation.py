@@ -7376,7 +7376,7 @@ def main():
     # then overrode an EXPLICIT --catalog whenever its value happened to equal
     # the default -- which is exactly the path anyone would type.  Found by a
     # sweep whose live-catalog job silently documented an archived cell.
-    ap.add_argument("--catalog", default=None,
+    ap.add_argument("--catalog", default=None, type=roots.typed,
                     help="a Stage 4 output catalog (default: the last run's)")
     ap.add_argument("--economicspace", type=roots.given, metavar="PATH", help="the checkout to read; see roots.py"); ap.add_argument("--records", metavar="PATH", help="the spaceruns checkout, for --cell; see roots.py")
     ap.add_argument("--cell", help="a campaign cell archive instead of a live catalog")

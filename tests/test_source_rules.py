@@ -1,4 +1,5 @@
 """Rules the three scripts' own source is held to."""
+import os
 import pathlib
 import re
 
@@ -66,6 +67,30 @@ def test_the_register_reads_this_repository():
     assert V.dead_keys(keys) == []
 
 
+def test_a_package_in_a_checkouts_own_environment_is_a_package(monkeypatch):
+    """`.venv` inside economicspace does not make spacecost economicspace's."""
+    import verification_sheet as V
+    site = os.path.join(roots.MODEL, ".venv", "Lib", "site-packages")
+    monkeypatch.setattr(V, "_PURELIB", site)
+    path = os.path.join(site, "spacecost", "tables.py")
+    assert V.loc_path(path) == "site-packages/spacecost/tables.py"
+    assert V.same_file(V.resolve_loc(V.loc_path(path)), path)
+
+
+@pytest.mark.parametrize("code, answer", [(0, 0), (3, 0), (1, 1), (2, 1)])
+def test_every_winner_does_not_fail_on_a_merely_newer_row(monkeypatch, capsys, code, answer):
+    """3 is `roots.verdict`'s for a row nothing is wrong with but its release."""
+    import subprocess
+    import types
+    import verification_sheet as V
+    monkeypatch.setattr(V, "every_winner_sources", lambda extra=None: ["a.csv"])
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: types.SimpleNamespace(
+        returncode=code, stdout="", stderr=""))
+    args = types.SimpleNamespace(max_mining_fraction=None, source=None, workers=1)
+    assert V.every_winner(args) == answer
+    assert ("1 newer than calc" in capsys.readouterr().out) == (code == 3)
+
+
 def test_no_number_typed_into_prose():
     """Every digit in a sentence the document renders is derived, or has a row
     on `TYPED_OK` saying why it cannot rot.  Was economicspace's verify_docs
@@ -76,7 +101,7 @@ def test_no_number_typed_into_prose():
 def test_every_definition_has_a_docstring():
     """Every module, class and function, nested ones included."""
     files = [p.relative_to(HERE).as_posix() for p in HERE.rglob("*.py")
-             if ".venv" not in p.parts]
+             if not {".venv", "venv"} & set(p.parts)]
     assert len(files) > 8
     bad, _checked = source.docstrings(str(HERE), files)
     assert bad == []

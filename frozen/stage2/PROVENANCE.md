@@ -1,14 +1,14 @@
 # Provenance of the frozen Stage 2 tables
 
 The CSVs beside this file are **history**: the hand-frozen mineral value
-catalogs the cells before master v1.59.0 read (CLAUDE.md, "campaign/stage2/
-and campaign/stage3/ are history"). Their bytes are never edited, so a cell
+catalogs the cells before economicspace's master v1.59.0 read, in its
+`campaign/stage2/` until they moved here. Their bytes are never edited, so a cell
 built on one still reproduces. Most of their columns carry no source of their
 own: a row's `notes` describe the mineral, and its `ref_price_source` is the
 catch-all "USGS/LME/mineralogy reference" on every row. Where General_Research
 has since recorded what a column's value is, and what its sources do and do not
 support, it is recorded **here**, column by column, beside spacevalue's current
-treatment. This file mirrors `campaign/stage3/PROVENANCE.md`.
+treatment. This file mirrors `../stage3/PROVENANCE.md`.
 
 Every entry keeps the frozen value. None proposes a replacement. The rc-
 numbers are revision candidates in

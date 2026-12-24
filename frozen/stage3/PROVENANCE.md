@@ -1,8 +1,8 @@
 # Provenance of the frozen Stage 3 tables
 
 The CSVs beside this file are **history**: the hand-frozen spacecost tables the
-cells before master v1.59.0 read (CLAUDE.md, "campaign/stage2/ and
-campaign/stage3/ are history"). Their bytes are never edited, so a cell built
+cells before economicspace's master v1.59.0 read, in its `campaign/stage3/`
+until they moved here. Their bytes are never edited, so a cell built
 on one still reproduces. What a frozen row's `notes` say is what spacecost said
 when it was frozen; where General_Research has since found that a note
 overstates its source, or that a value is a scenario, it is recorded **here**,
@@ -125,7 +125,7 @@ beside each one it reads.
 
 Since master v1.80.0 the verification worksheet also quotes, beside any row it
 reads from a frozen set, the installed spacecost release's row of the same name
-(`since_frozen` in `campaign/verification_sheet.py`), for scope only: part 18
+(`since_frozen` in `verification_sheet.py`), for scope only: part 18
 does not credit a frozen value with a source its own row never named.
 
 - **propellants.csv, Krypton (Hall)**, 2,000 s, 0.45 and 35 kg/N. A generic
