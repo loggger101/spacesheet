@@ -35,8 +35,9 @@ here.
 
 `--cell` also needs the campaign ledger, which is in
 [spaceruns](https://github.com/loggger101/spaceruns): `--records PATH`, else
-`SPACERUNS_DIR`, else a folder named `spaceruns` beside this one. Nothing else
-does, so that folder may be missing.
+`SPACERUNS_DIR`, else a folder named `spaceruns` beside this one. Without it
+everything else runs, but `--sweep` and the choice of the best mission look at
+none of the archived cells, and say how many they passed over.
 
 ## Running it
 

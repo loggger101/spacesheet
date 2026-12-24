@@ -287,6 +287,23 @@ def _release_key(stamp):
     return tuple(parts) or (-1,)
 
 
+def say_no_ledger():
+    """Say how many archives are passed over because no ledger is here.
+
+    The ledger names each archive's destination and setting, so without it
+    neither the best case nor a sweep looks at any of them, and a sweep of
+    nothing would otherwise read as a clean one.
+    """
+    cells = os.path.join(CAMP, "cells")
+    if LEDGER or not os.path.isdir(cells):
+        return
+    missed = sum(name.endswith(".csv.gz") for name in os.listdir(cells))
+    if missed:
+        print("  NOT scanned: %d archives in %s, because the campaign ledger is "
+              "not here.\n               It is in the spaceruns repository; "
+              "--records PATH names a checkout." % (missed, cells))
+
+
 def candidate_sources(catalog_path):
     """Every finished result on disk, as (objective, kind, name) triples.
 
@@ -312,6 +329,7 @@ def candidate_sources(catalog_path):
                           str(row.get("pipeline_version") or "?")))
         except SystemExit:
             pass
+    say_no_ledger()
     if os.path.exists(LEDGER):
         for r in ledger_rows():
             if not r.get("best_obj"):
@@ -6988,6 +7006,7 @@ def sweep_sources(extra=None):
         sources.append(("catalog", source_label(path), path, open))
     if os.path.exists(CATALOG):
         sources.append(("catalog", source_label(CATALOG), CATALOG, open))
+    say_no_ledger()
     rows = ledger_rows() if os.path.exists(LEDGER) else []
     ordered = sorted(rows, key=lambda r: (r.get("destination") or "",
                                           r.get("ore") or "",

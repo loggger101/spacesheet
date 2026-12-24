@@ -5,8 +5,9 @@
 - **The campaign ledger is read from
   [spaceruns](https://github.com/loggger101/spaceruns)**, where economicspace's
   run records moved: `--records PATH`, `SPACERUNS_DIR`, or the folder beside
-  this one. `--cell` needs it. Without it the best mission is looked for in
-  economicspace's live result only, as on any machine that has no ledger.
+  this one. `--cell` needs it. Without it the best mission and `--sweep` look
+  in economicspace's live result only, and say how many archives they passed
+  over.
 - No page moved: ten missions rebuilt, and one `--cell` page with the ledger in
   its old place and its new one, all the same.
 

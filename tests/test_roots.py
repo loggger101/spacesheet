@@ -212,6 +212,24 @@ def test_the_ledger_is_asked_for_by_name(monkeypatch):
     assert isinstance(W.unseen_archives(), list)
 
 
+
+@pytest.mark.parametrize("there", [True, False])
+def test_archives_nobody_can_place_are_counted_aloud(tmp_path, monkeypatch, capsys, there):
+    """A sweep without the ledger scans none of the archives, and says so; with
+    no archives nothing is missed and nothing is said."""
+    import worked_calculation as W
+    (tmp_path / "cells").mkdir()
+    for name in ("a.csv.gz", "b.csv.gz") if there else ():
+        (tmp_path / "cells" / name).write_bytes(b"")
+    monkeypatch.setattr(W, "LEDGER", "")
+    monkeypatch.setattr(W, "CAMP", str(tmp_path))
+    monkeypatch.setattr(W, "CATALOG", str(tmp_path / "none.csv"))
+    for looked in (W.sweep_sources, lambda: W.candidate_sources(W.CATALOG)):
+        assert looked() == []
+        said = capsys.readouterr().out
+        assert ("2 archives" in said and "--records" in said) if there else not said
+
+
 def test_the_ledger_is_the_records_repositorys(tmp_path):
     """Read by a process told where it is, whatever the checkout still holds."""
     code = "import worked_calculation as W; print([r['cell'] for r in W.ledger_rows()])"
