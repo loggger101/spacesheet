@@ -4,7 +4,7 @@
 The document is a derivation of one cell: every equation, substitution and
 result behind the best case on disk, in the order the model evaluates them.
 This builds it.  ⚠️  A PAGE COUNT IS DELIBERATELY NOT STATED, here or in
-`campaign/README.md`.  Both said "20-page" while the document rendered at
+`README.md`.  Both said "20-page" while the document rendered at
 twelve, which is this repo's standing failure mode -- a number in prose that
 nothing checks -- committed about the file that exists to avoid it.
 
@@ -40,7 +40,7 @@ now; the remedy for the rest is the one this repo prescribes for a number that
 nothing checks.  The claim is DERIVED: `BORROWED` is the register,
 `model_borrows` walks this file's own AST against it, and the footer prints
 what it finds, so a borrowing added tomorrow discloses itself rather than
-waiting for somebody to remember a sentence.  `verify_docs.py` check 16 fails
+waiting for somebody to remember a sentence.  `tests/test_contract.py` fails
 on a borrow that is on no row, and on a row that matches no borrow.
 
 That is what makes the check at the end worth running: two statements of one
@@ -1010,7 +1010,7 @@ def run_winner(path, designation=None):
     the row's, and the page also told the reader the best case beat a
     population of zero.
 
-    ⚠️  IT IS THE SAME DEFECT CLAUDE.md RECORDS FOR THE SURPLUS TIER -- a
+    ⚠️  IT IS THE SAME DEFECT economicspace RECORDS FOR THE SURPLUS TIER -- a
     reader inferring a run from the live config -- in the one path that
     bypassed the machinery built to stop it.  The remedy is this repo's "one
     definition with two readers": the row is picked HERE either way, so
@@ -1672,7 +1672,7 @@ def mineral_catalog_for(dest, archived=None):
 def transport_tables_for(archived=None):
     """The directory holding the Module 3 tables this row's run read.
 
-    ⚠️  THE HALF CLAUDE.md SAID NOTHING COVERED.  The Stage 3 tables are not
+    ⚠️  THE HALF economicspace SAID NOTHING COVERED.  The Stage 3 tables are not
     per destination, so they never needed choosing -- until spacecost v0.4.0
     re-audited the launch table and Falcon Heavy (reusable side cores), the
     commonest vehicle in the campaign, went from 57 t to LEO to 30 t.  A run
@@ -2051,7 +2051,7 @@ def taxonomy_fraction_span():
 
     🚨  THIS WAS TYPED INTO THE DOCUMENT AS "between 0.73 and 0.96", AND THE
     SAME PAIR OF DIGITS HAS ALREADY BEEN WRONG ONCE IN THIS REPO.  It read
-    0.76-0.96 in CLAUDE.md and in seven places in code until 2026-09-15 --
+    0.76-0.96 in its CLAUDE.md and in seven places in code until 2026-09-15 --
     somebody had read the `C` row, which sums to exactly 0.76, and generalised
     it to the whole complex when `Cgh` sums to 0.73.  It was wrong at birth
     rather than gone stale, because nothing had ever executed it, and the

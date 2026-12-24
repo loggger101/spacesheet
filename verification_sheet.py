@@ -1721,7 +1721,7 @@ def cite_config(field, module="calc"):
     path, line = lines[field]
     if not text:
         # A stock sentence in place of a definition is a placeholder, and
-        # verify_docs check 8 already holds every dial to having help.
+        # economicspace's check 8 already holds every dial to having help.
         raise AssertionError("the %s dial %r has no comment to cite"
                              % (module, field))
     return "%s.  <span class='src'>%s</span>" % (
@@ -8944,7 +8944,7 @@ RELATIONS = (
 
 # THE BIBLIOGRAPHY IS CITATIONS.md's, READ AND NOT RETYPED.  That file is the
 # repository's authority for references; a second copy here would be the
-# defect this repo catalogues first.  Section 4's worksheet subsection holds
+# defect this repo catalogues first.  Its worksheet section holds
 # one blockquote per work, "Surname, I. and Surname, I. (year). Title..."; the
 # short form a relation names is derived from it, so the two cannot drift.
 BIB_HEADING = "### Textbook relations the verification worksheet cites"
