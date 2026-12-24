@@ -67,3 +67,24 @@ def test_every_definition_has_a_docstring():
     assert len(files) > 8
     bad, _checked = source.docstrings(str(HERE), files)
     assert bad == []
+
+
+def test_a_newer_row_says_so_on_the_page():
+    """The notice is roots' sentence in the page's own markup, or nothing."""
+    import verification_sheet as V
+    assert V.version_notice(roots.DERIVES_CALC) == ""
+    said = V.version_notice("99.0.0")
+    assert said.startswith("<p class='blurb'>") and said.endswith("</p>")
+    assert roots.unchecked("99.0.0") in said
+
+
+@pytest.mark.parametrize("wrong, stamp, code, printed", [
+    (False, roots.DERIVES_CALC, 0, False),
+    (False, "99.0.0", 3, True),
+    (True, "99.0.0", 1, True),
+    (True, roots.DERIVES_CALC, 1, False),
+])
+def test_checking_a_newer_row_fails_last(capsys, wrong, stamp, code, printed):
+    """3 when the version is the only complaint, 1 when anything else is wrong."""
+    assert roots.verdict(wrong, stamp) == code
+    assert ("NOT CHECKED AT THIS VERSION" in capsys.readouterr().out) is printed

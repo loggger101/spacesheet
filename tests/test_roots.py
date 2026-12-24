@@ -158,3 +158,9 @@ def test_a_named_output_folder_stands(tmp_path):
          "import roots, os; print(os.environ['ASTEROID_PIPELINE_OUTPUT_DIR'])" % roots.HERE],
         cwd=str(tmp_path), env=env, capture_output=True, text=True, encoding="utf-8")
     assert done.stdout.strip() == str(tmp_path / "mine")
+
+
+def test_a_stamp_that_is_no_release_is_not_called_newer():
+    """A row with no version on it is unchecked, but not for being newer."""
+    said = roots.unchecked("unknown")
+    assert "unknown" in said and "newer" not in said.split(",")[0]

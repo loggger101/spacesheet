@@ -10780,11 +10780,12 @@ def document(out, sheet=None, pt=DEFAULT_PT, paper=DEFAULT_PAPER):
         "<title>Verification worksheet: %s</title><style>%s</style></head>"
         "<body><div class='wrap'><h1>Verification worksheet: %s</h1>"
         "<p class='sub'>Every number behind %s x, with its source, in the "
-        "order the model works them out.</p>%s<p class='blurb'>%s</p>"
+        "order the model works them out.</p>%s%s<p class='blurb'>%s</p>"
         "%s%s</div></body></html>"
         % (D.esc(out["designation"]), stylesheet(pt, paper),
            D.esc(out["designation"]),
            P(out["P"]["obj"]), header(out),
+           version_notice(out["terms"]["stamp"]),
            " &middot; ".join(contents),
            "".join(body[1:]), footer(out, sheet)))
 
@@ -11053,6 +11054,13 @@ def paper_self_test(html, paper=DEFAULT_PAPER):
         return 0
     print("  self-test  *** A BLOCK TWICE THE PAPER'S WIDTH WENT UNNOTICED ***")
     return 1
+
+
+def version_notice(stamp):
+    """What the page says under its subject when the row's calc is newer than
+    the newest one this worksheet was checked against, or nothing."""
+    late = roots.unchecked(stamp)
+    return "<p class='blurb'><b>%s.</b></p>" % D.esc(late) if late else ""
 
 
 def sheet_lines():
@@ -11380,7 +11388,7 @@ def main(argv=None):
             print("     ! %-30s derived %r  row %r  rel %.3e"
                   % (name, ours, theirs, rel))
         print("\n*** THE DERIVATION AND THE MODEL DISAGREE ***")
-        return 1
+        return roots.verdict(True, out["terms"]["stamp"])
     sheet = build_sheet(out)
     html = document(out, sheet, args.font, args.paper)
     bad = (report_substitutions(sheet) + report_origins(sheet)
@@ -11408,13 +11416,13 @@ def main(argv=None):
     if bad:
         print("")
         print("*** THE PAGE DOES NOT HOLD UP: see the lines marked ! ***")
-        return 1
+        return roots.verdict(True, out["terms"]["stamp"])
     if args.check:
         print("  OK  every substitution reproduces the value beside it, "
               "every input names where it came from and is spent, every "
               "number on the page comes from one of them, every dial is tabulated, no "
               "answer is stated without its working, and it prints in black")
-        return 0
+        return roots.verdict(False, out["terms"]["stamp"])
     html = typeset(html)
     html_path = args.out + ".html"
     with open(html_path, "w", encoding="utf-8", newline="\n") as fh:

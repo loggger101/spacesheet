@@ -7548,10 +7548,10 @@ def main():
         note = mining_cap_note(out["C"], out["B"])
         if note:
             print(note.lstrip("\n"))
-        return 1
+        return roots.verdict(True, terms["stamp"])
     if args.verify and not args.audit:
         print("  OK  derivation reproduces the row")
-        return 0
+        return roots.verdict(False, terms["stamp"])
 
     # ⚠️  THE AUDIT NEEDS THE PAGE, so it is rendered even under `--verify`.
     # The two questions are different and the second one cannot be asked
@@ -7563,9 +7563,9 @@ def main():
     if args.verify:
         if incomplete or typed:
             print("\n%s" % audit_verdict(incomplete, typed))
-            return 1
+            return roots.verdict(True, terms["stamp"])
         print("  OK  derivation reproduces the row")
-        return 0
+        return roots.verdict(False, terms["stamp"])
     html_path = args.out + ".html"
     with open(html_path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(html)

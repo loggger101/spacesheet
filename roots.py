@@ -108,7 +108,23 @@ def _release(stamp):
 def unchecked(stamp):
     """Why a row at calc `stamp` is not one this worksheet was checked on, or ''."""
     got = _release(stamp)
-    if got is not None and got <= _release(DERIVES_CALC):
+    if got is None:
+        return ("this row's calc version, %s, is not a release, so nothing "
+                "says whether this worksheet, checked up to calc %s, covers it"
+                % (stamp, DERIVES_CALC))
+    if got <= _release(DERIVES_CALC):
         return ""
     return ("calc %s is newer than calc %s, the newest release this worksheet "
             "has been checked against" % (stamp, DERIVES_CALC))
+
+
+def verdict(wrong, stamp):
+    """A check's exit code, saying last when the row is too new to vouch for.
+
+    3 when that is the only complaint and 1 when anything else is wrong, so a
+    calc release that changed no equation can be told from one that did.
+    """
+    late = unchecked(stamp)
+    if late:
+        print("\n*** NOT CHECKED AT THIS VERSION: %s ***" % late)
+    return 1 if wrong else 3 if late else 0
