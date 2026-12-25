@@ -8,7 +8,9 @@ the list ends at the rule under it.
 The sources of the model's own inputs (the catalog, prices, vehicles and
 taxonomy) are in
 [economicspace's `CITATIONS.md`](https://github.com/loggger101/economicspace/blob/main/CITATIONS.md),
-which also says what each one obliges.
+which also says what each one obliges. The works behind the constants in the
+model itself are in
+[spacemission's](https://github.com/loggger101/spacemission/blob/main/CITATIONS.md).
 
 ### Textbook relations the verification worksheet cites
 
