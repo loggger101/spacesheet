@@ -1410,6 +1410,7 @@ PRICE_RELEASE_IN_FORCE = {
     "prices-2026-11-12": "2026-11-12",   # master v1.75.0
     "prices-2026-11-20": "2026-11-20",   # master v1.86.0
     "prices-2026-12-02b": "2026-12-08",  # master v1.89.0
+    "prices-2026-12-02c": "2026-12-25",  # master v1.107.0
 }
 TRANSPORT_STAMP_IN_FORCE = {
     "1.26.1": "2026-11-12",              # master v1.75.0, spacecost v0.17.1
