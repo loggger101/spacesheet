@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.3 (2026-12-25)
+
+- **The price release `prices-2026-12-02c` is known**, in force from
+  2026-12-25, economicspace's master v1.107.0. An unlisted release is refused,
+  so this comes before the repin there. A row written before that day is still
+  derived from `prices-2026-12-02b`, which carries the same quotes' date. No
+  equation or value changed.
+
 ## v0.2.2 (2026-12-24)
 
 What the review of the move left open. No equation or value changed.
