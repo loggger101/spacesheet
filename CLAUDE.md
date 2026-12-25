@@ -8,7 +8,7 @@ it to the row the model wrote. README.md says what it does and how to run it.
 | file | is the authority for |
 |---|---|
 | `README.md` | what each script does and what its checks hold |
-| `CITATIONS.md` | the published works a page names; the model's own sources are in economicspace's |
+| `CITATIONS.md` | the published works a page names; the model's own constants are cited in spacemission's, and the data it reads in economicspace's |
 | `published.csv` | the nearest published figure for each quantity |
 | `roots.py` | where the checkout is, how a path prints, the calc release checked against |
 | `frozen/*/PROVENANCE.md` | corrections to a frozen row, never made in the CSV's bytes |
