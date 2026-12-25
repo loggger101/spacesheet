@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.4 (2026-12-25)
+
+- **Checked at calc 1.50.1**, the stamp of the model flown on the price release
+  `prices-2026-12-02c`. `--check` is clean on the best mission of 20,000 bodies
+  at `cislunar` and at `earth_surface`. No equation or value changed.
+
 ## v0.2.3 (2026-12-25)
 
 - **The price release `prices-2026-12-02c` is known**, in force from
