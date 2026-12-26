@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.6 (2026-12-26)
+
+- **Reads a split catalog.** Stage 1 can install the catalog as two files, the
+  bodies and what each class of them is made of (`catalog_composition.csv`), and
+  spacemission 0.3.0 reads either. A page joins them as text before it reads a
+  number, so it derives from the same row; and it cites a composition in the
+  table that has it, by the body's class.
+- A page stops where the table is missing, is another catalog's, or lacks the
+  body's class.
+- 41 missions, one of every class and diameter source in the sample, drawn from
+  both forms: both documents of each are the same but for where a composition is
+  cited.
+
 ## v0.2.5 (2026-12-25)
 
 Reads a model from before spacemission 0.2.0 or after it. No equation or value

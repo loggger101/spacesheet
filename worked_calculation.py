@@ -547,7 +547,7 @@ def gross_minerals(minerals):
 
 
 def body_water_fraction(body, phased):
-    """The fraction of the body that is WATER, as spacevalue.cargo's _row_water_fraction.
+    """The fraction of the body that is WATER, as spacemission.cargo's _row_water_fraction.
 
     With phases, the water phase alone: an outer-belt body's ice is part CO2
     and ammonia, and hydrolox cannot be made from either.  Without, the ice
@@ -1174,6 +1174,61 @@ def catalog_body(designation):
     return catalog_bodies([designation])[designation]
 
 
+# The setting is `composition_file`, from spacemission 0.3.0.
+COMPOSITION_FILE = "catalog_composition.csv"
+_STAMPS = ("catalog_date", "pipeline_version")
+
+
+def composition_beside(path):
+    """(the table, its columns) for a catalog that has each body's `comp_class`
+    and keeps what a class is made of in a table beside it; (None, ()) for a
+    whole catalog, which has it on every row, and for one that is not a CSV."""
+    if not path.endswith(".csv"):
+        return None, ()
+    with open(path, encoding="utf-8", newline="") as fh:
+        head = next(csv.reader(fh), [])
+    if "comp_class" not in head or "comp_group" in head:
+        return None, ()
+    table = os.path.join(os.path.dirname(path), COMPOSITION_FILE)
+    if not os.path.exists(table):
+        sys.exit("missing %s: the catalog beside it has each body's class and "
+                 "not what a class is made of" % table)
+    with open(table, encoding="utf-8", newline="") as fh:
+        return table, tuple(c for c in next(csv.reader(fh), []) if c not in head)
+
+
+def _whole_lines(path, header, lines):
+    """The header and lines of the catalog at `path` with each body's composition
+    on them, as a whole catalog has them.
+
+    Joined as text and before anything is parsed, so what a page reads out of a
+    split catalog is what it reads out of the whole one: `read_csv` types a
+    column from the few lines it is given.
+    """
+    table, told = composition_beside(path)
+    if table is None:
+        return header, lines
+    import io
+    with open(table, encoding="utf-8", newline="") as fh:
+        of = {row["comp_class"]: row for row in csv.DictReader(fh)}
+    out = io.StringIO()
+    write = csv.writer(out, lineterminator="\n")
+    names = next(csv.reader([header]))
+    write.writerow([*names, *told])
+    for cells in csv.reader(lines):
+        body = dict(zip(names, cells))
+        kind = of.get(body["comp_class"])
+        if kind is None:
+            sys.exit("%s has no composition for %s" % (table, body["comp_class"]))
+        for stamp in _STAMPS:
+            if kind[stamp] != body[stamp]:
+                sys.exit("%s is another catalog's: its %s is %s, the catalog's %s"
+                         % (table, stamp, kind[stamp], body[stamp]))
+        write.writerow([*cells, *(kind[name] for name in told)])
+    head, *rest = out.getvalue().splitlines(keepends=True)
+    return head, rest
+
+
 def catalog_bodies(designations, path=None, missing_ok=False):
     """The Stage 1 rows for SEVERAL bodies, in one pass over the full catalog CSV.
 
@@ -1204,8 +1259,8 @@ def catalog_bodies(designations, path=None, missing_ok=False):
     # parser can land a long decimal one unit in the last place from the
     # round-trip reading; the run spent ITS float.  `read_exact` is for the
     # archived row the page is compared with, which is the model's output.
-    frame = pd.read_csv(_lines(header, hits), dtype={"designation": str},
-                        low_memory=False)
+    frame = pd.read_csv(_lines(*_whole_lines(path, header, hits)),
+                        dtype={"designation": str}, low_memory=False)
     out = {}
     for des, _needle in wanted:
         hit = frame[frame["designation"] == des]
@@ -1805,7 +1860,7 @@ def reference_tables(dest, archived=None):
 def _yield_blend(yields, price, kappa, rare):
     """sum of yield x (enrichment, on a rare metal) x element price.
 
-    The same walk, in the same order, as `_mineral_implied_value` (spacevalue.cargo): an
+    The same walk, in the same order, as `_mineral_implied_value` (spacemission.cargo): an
     element with no price is skipped, which is also what a NaN quote is.
     """
     total = 0.0
@@ -1828,7 +1883,7 @@ _HOW = {}
 def _refining_wh(mineral, table_yields, kwh, here, price, kappa, rare):
     """(Wh per kg as it is, Wh per kg taken apart, gross blend, net blend).
 
-    `_yield_terms` and `_phase_terms` (spacevalue.cargo), written out: a mineral taken
+    `_yield_terms` and `_phase_terms` (spacemission.cargo), written out: a mineral taken
     apart pays its own breakdown energy when any of its elements is refined
     HERE, plus each such element's; an element shipped home is refined on
     Earth.  The blends walk the yields in the same order as the model.
@@ -2117,7 +2172,7 @@ def market_ceilings(minerals):
 
     Stage 2 contract 1.19.0 added `market_id`: the commodities of one in-space
     demand class share one allowance, named by it.  `caps` carries each such
-    market under its own name beside the rows, so a key `spacevalue.cargo`'s
+    market under its own name beside the rows, so a key `spacemission.cargo`'s
     `phase_market_key` returns is always one `caps` holds.  A table without the
     column keeps a market per name, as calc read it before 1.46.0.
     """
@@ -3962,7 +4017,7 @@ def refining_energy(C, payload, mix):
 
 def refinery_plant(C, hold, stay_yr):
     """The plant that puts `hold` through in `stay_yr`: Module 3's throughput
-    per kilogram of plant, as `refinery_plant_kg` (spacevalue.cargo)."""
+    per kilogram of plant, as `refinery_plant_kg` (spacemission.cargo)."""
     rate = C.get("refinery_rate", 0.0)
     if hold <= 0 or stay_yr <= 0 or rate <= 0:
         return 0.0
@@ -5792,6 +5847,11 @@ def build(archived, label, body=None, run_beneficiated=None):
     if kept is not None:
         C["files"]["asteroid_catalog_file"] = kept[1]
         C["catalog_build"] = kept[2]
+    # Where each class's composition is, and which columns that is, when the
+    # catalog keeps them apart: a page cites a value in the file that has it.
+    table, C["by_class"] = composition_beside(C["files"]["asteroid_catalog_file"])
+    if table is not None:
+        C["files"]["composition_file"] = table
     source = (getattr(archived, "attrs", None) or {}).get("path")
     if source:
         C["files"]["output_filename"] = source
@@ -5895,7 +5955,7 @@ def build(archived, label, body=None, run_beneficiated=None):
                                   tables["minerals"]["price_usd_per_kg"]))
     C["rare_metals"] = set(_m.RARE_METAL_ELEMENTS)
     C["kappa"] = float(body.get("comp_pgm_enrichment") or 1.0)
-    # ⚠️  A RUNNING `+=`, NOT `sum()`: spacevalue's
+    # ⚠️  A RUNNING `+=`, NOT `sum()`: the model's
     # `asteroid_bulk_value_usd_per_kg` accumulates term by term, and `sum()`
     # over floats is compensated since CPython 3.12, which put this one ULP
     # off the row on 2018 DT (calc 1.49.10).
