@@ -71,7 +71,7 @@ pen-and-paper worksheet and `--check` re-evaluates every printed substitution.
   every later solve and repair carries it there. It and the entry-speed
   shield are settled off the row by their compared columns
   (`ep_return_unit_kg`, `tps_frac`). Write a power as calc does, `m ve ve`,
-  a square `v * v`, and a running `+=` where spacevalue keeps one: each was a
+  a square `v * v`, and a running `+=` where the model keeps one: each was a
   last bit the gap hid.
 - **Derive from what the run read, as it read it** (master v1.99.13): the
   catalog body parsed by Stage 4's plain `read_csv` (`read_exact` is for the
@@ -98,7 +98,13 @@ pen-and-paper worksheet and `--check` re-evaluates every printed substitution.
   dates. The catalog build it did read is kept: each
   `asteroid_pipeline/_inputs_backup_<date>*` holds the build in force until
   that date (`run_catalog`, `catalog_builds`), so never delete one; a
-  release's parquet there is trusted only at its manifest's sha256. When the model reads a dial on the **config** and the derivation on
+  release's parquet there is trusted only at its manifest's sha256, and a split
+  catalog needs its `catalog_composition.csv` beside it.
+- A split catalog is joined as **text**, before `read_csv` (`_whole_lines`): a
+  join of parsed frames types a column from the table's few rows and not from the
+  body's, and a page would differ from the whole catalog's in how it prints.
+  `C["by_class"]` says which columns a page cites in the table.
+- When the model reads a dial on the **config** and the derivation on
   the **row**, they agree at the top and diverge in the tail.
 - Propellant price is recovered from the row's **outbound** cost / mass, snapped
   to the table's float where they agree. The Stage 2 pricing model is chosen by

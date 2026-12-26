@@ -1525,11 +1525,20 @@ def water_citation(C, phased):
     except ValueError:
         held = {}
     absent = "water" not in held
-    return (read_from(page_file("asteroid_catalog_file"),
-                      row=C["body"].get("designation"), column=column,
+    home, row = body_home(C, column)
+    return (read_from(page_file(home), row=row, column=column,
                       entry="water", blank="0" if absent else None)
             + (".  The phase list has no water entry, so the body carries "
                "none." if absent else ", the water phase alone."))
+
+
+def body_home(C, column):
+    """(the setting that names the file, the row) one column of the body is in:
+    its own row of the catalog, or its class's in the table beside a catalog
+    that keeps the compositions apart."""
+    if column in C["by_class"]:
+        return "composition_file", C["body"].get("comp_class")
+    return "asteroid_catalog_file", C["body"].get("designation")
 
 
 def cite_body(C, column, what=""):
@@ -1549,6 +1558,7 @@ def cite_body(C, column, what=""):
     labels Stage 1 gave the row.
     """
     body = C["body"]
+    home, row = body_home(C, column)
     moved = C.get("body_from_row") or {}
     if column in moved:
         # The installed catalog postdates the run and the build it read is
@@ -1561,10 +1571,9 @@ def cite_body(C, column, what=""):
                 "%s.</span>"
                 % (read_from(page_file("output_filename"),
                              row=body.get("designation"), column=column),
-                   D.esc(loc_path(page_file("asteroid_catalog_file"))),
+                   D.esc(loc_path(page_file(home))),
                    D.esc(old if isinstance(old, str) else P(old, 8))))
-    bits = [read_from(page_file("asteroid_catalog_file"),
-                      row=body.get("designation"), column=column)]
+    bits = [read_from(page_file(home), row=row, column=column)]
     if what:
         # A clause the joiner ends with a full stop opens a sentence.
         bits.append(what[:1].upper() + what[1:])
@@ -7862,7 +7871,7 @@ _ELSEWHERE = re.compile(
     r"\b(?:spacecost|spacevalue|AsteroidCatalog|samebytes)(?: [0-9][0-9.]*)?'s\b"
     r"|\bin (?:spacecost|spacevalue|AsteroidCatalog)\b"
     r"|\b(?:spacevalue|asteroid_catalog)/\w+\.py\b")
-_KEY_COLUMNS = ("category", "name", "designation", "segment")
+_KEY_COLUMNS = ("category", "name", "designation", "segment", "comp_class")
 
 
 def origin_problem(source, value, rows=None):
@@ -9039,7 +9048,8 @@ TABLE_FILES = (("operational_costs.csv", "operational_costs_file"),
                ("propellants.csv", "propellants_file"),
                ("launch_vehicles.csv", "launch_vehicles_file"),
                ("mineral_value_catalog.csv", "mineral_catalog_file"),
-               ("asteroid_catalog.csv", "asteroid_catalog_file"))
+               ("asteroid_catalog.csv", "asteroid_catalog_file"),
+               ("catalog_composition.csv", "composition_file"))
 
 
 def plain(text):
@@ -9445,7 +9455,7 @@ def input_backing(row):
     # `cite_body` writes both forms with " &middot; row "; the run's own
     # `tank_mass_frac` also opens on profitability_catalog and is not a body
     # column, so the separator is what tells them apart.
-    if (base.startswith("asteroid_catalog.")
+    if (base.startswith(("asteroid_catalog.", "catalog_composition."))
             or (first.get("row") is not None
                 and same_file(first.get("file"),
                               _HERE["files"].get("output_filename"))

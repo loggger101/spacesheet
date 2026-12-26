@@ -86,7 +86,8 @@ chose the ratio and the programme.
 
 An archived row is derived from the inputs its run read. Each
 `asteroid_pipeline/_inputs_backup_<date>*` keeps the catalog in force until
-that date, as the CSV Stage 4 read or as the release's parquet beside the
+that date, as the CSV Stage 4 read (with its `catalog_composition.csv` beside
+it, if that catalog was split) or as the release's parquet beside the
 manifest that names its sha256, and it is used only where the body there agrees
 with every body column the row recorded. Runs before economicspace's master
 v1.59.0 read hand-frozen Stage 2 and Stage 3 tables, which are kept in
