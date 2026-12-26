@@ -86,10 +86,33 @@ def test_every_borrow_is_registered():
     assert findings == []
 
 
-def test_every_constant_cited_in_calc_is_there():
-    """The page cites a constant where calc assigns it, by name; a renamed one
-    would quietly be cited here instead, as a value an older calc used."""
+def test_every_constant_cited_in_the_model_is_there():
+    """The page cites a constant where the model assigns it, by name; a renamed
+    one would quietly be cited here instead, as a value an older calc used."""
     import verification_sheet as V
-    calc = V.model_module()
-    missing = [n for n in V.MODEL_CONSTANTS.values() if not hasattr(calc, n)]
+    missing = [n for n in V.MODEL_CONSTANTS.values() if V.model_value(n) is None]
     assert missing == []
+
+
+def test_a_constant_is_cited_in_the_file_that_assigns_it(tmp_path, monkeypatch):
+    """calc imports some from trajectory.py beside it, so it has them and has
+    no line for them; an older calc has them all."""
+    import importlib.util
+    import sys
+    import verification_sheet as V
+    (tmp_path / "trajectory.py").write_text("\nR_LEO_KM = 7000.0\n")
+    (tmp_path / "calc.py").write_text("G0_M_S2 = 9.0\nfrom trajectory import R_LEO_KM\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "trajectory", raising=False)
+    spec = importlib.util.spec_from_file_location("planted_calc", tmp_path / "calc.py")
+    calc = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "planted_calc", calc)
+    spec.loader.exec_module(calc)
+    monkeypatch.setattr(V, "model_module", lambda: calc)
+    assert V.model_value("R_LEO_KM") == (str(tmp_path / "trajectory.py"), 7000.0)
+    assert V.model_value("G0_M_S2") == (str(tmp_path / "calc.py"), 9.0)
+    assert V.model_value("R_GEO_KM") is None is V.model_value(None)
+    assert V.model_constant("R_LEO") is None, "not the derivation's float"
+    monkeypatch.setattr(V.W, "R_LEO", 7000.0)
+    assert V.model_constant("R_LEO") == (str(tmp_path / "trajectory.py"), "R_LEO_KM")
+    sys.modules.pop("trajectory", None)

@@ -530,9 +530,9 @@ def _py_tree(path):
     return _PY_TREES[path]
 
 
-def py_line(path, name):
-    """The line module-level `name` is assigned on in `path`.  Refused when
-    the file assigns it nowhere or more than once: a citation to a guess."""
+def assigned_on(path, name):
+    """The lines module-level `name` is assigned on in `path`, by hand: a name
+    the file only imports is on none."""
     import ast
     tree, _lines = _py_tree(path)
     hits = []
@@ -545,6 +545,13 @@ def py_line(path, name):
                      else list(t.elts) if isinstance(t, ast.Tuple) else [])
             if any(isinstance(n, ast.Name) and n.id == name for n in names):
                 hits.append(node.lineno)
+    return hits
+
+
+def py_line(path, name):
+    """The line module-level `name` is assigned on in `path`.  Refused when
+    the file assigns it nowhere or more than once: a citation to a guess."""
+    hits = assigned_on(path, name)
     if len(hits) != 1:
         raise AssertionError("%s assigns %s on %d lines, not one"
                              % (loc_path(path), name, len(hits)))
@@ -771,16 +778,28 @@ def calc_path():
     return os.path.abspath(model_module().__file__)
 
 
+def model_files():
+    """Every file the model's constants and settings are typed in.
+
+    calc's own, and beside it the two spacemission 0.2.0 moved some of them
+    to; an older model has calc's alone.
+    """
+    calc = calc_path()
+    beside = [os.path.join(os.path.dirname(calc), name)
+              for name in ("trajectory.py", "settings.py")]
+    return [calc] + [path for path in beside if os.path.exists(path)]
+
+
 def derivation_path():
     """spacesheet/worked_calculation.py, the derivation this page renders."""
     return os.path.abspath(W.__file__)
 
 
 def cargo_path():
-    """The installed spacevalue's cargo valuation, which calc calls to price
-    and load the hold."""
-    import spacevalue.cargo as sc
-    return os.path.abspath(sc.__file__)
+    """The cargo valuation calc calls to price and load the hold, wherever the
+    model has it: spacevalue's cargo.py, or spacemission's own from 0.2.0."""
+    home = model_module().asteroid_refinery.__module__
+    return os.path.abspath(sys.modules[home].__file__)
 
 
 def stage2_path():
@@ -1785,23 +1804,31 @@ def model_module():
     return sys.modules["modules.calc"]
 
 
+def model_value(name):
+    """(the model's file that assigns `name`, the float it holds), or None."""
+    for path in model_files():
+        if assigned_on(path, name):
+            module = next(m for m in list(sys.modules.values())
+                          if getattr(m, "__file__", None)
+                          and same_file(m.__file__, path))
+            return path, getattr(module, name)
+    return None
+
+
 def model_constant(name):
-    """calc's name for the derivation's constant `name`, when calc holds the
-    same float; else None."""
-    calc_name = MODEL_CONSTANTS.get(name)
-    if calc_name is None:
+    """(file, name) of the model's own copy of the derivation's constant
+    `name`, when the two are the same float; else None."""
+    held = model_value(MODEL_CONSTANTS.get(name))
+    if held is None or held[1] != getattr(W, name):
         return None
-    held = getattr(model_module(), calc_name, None)
-    return calc_name if held == getattr(W, name) else None
+    return held[0], MODEL_CONSTANTS[name]
 
 
 def cite_typed_in(name, what=""):
     """A number typed as a literal inside a constant's assignment (an angle
     the constant takes the cosine of), by the line, not by the constant: the
     constant holds another value."""
-    calc_name = model_constant(name)
-    path, held = ((calc_path(), calc_name) if calc_name
-                  else (derivation_path(), name))
+    path, held = model_constant(name) or (derivation_path(), name)
     where = "%s, the literal inside <i>%s</i>" % (
         read_from(path, line=py_line(path, held)), D.esc(held))
     return "%s.  <span class='src'>%s</span>" % (where, D.esc(what)) if what \
@@ -1809,13 +1836,11 @@ def cite_typed_in(name, what=""):
 
 
 def cite_here(name, what=""):
-    """Cite a constant by the line the run read it from: calc's own
-    assignment where calc holds the derivation's float, otherwise the
+    """Cite a constant by the line the run read it from: the model's own
+    assignment where it holds the derivation's float, otherwise the
     derivation's record of the value an older calc used."""
-    calc_name = model_constant(name)
-    if calc_name:
-        return cite_code(calc_path(), calc_name, what)
-    return cite_code(derivation_path(), name, what)
+    path, held = model_constant(name) or (derivation_path(), name)
+    return cite_code(path, held, what)
 
 
 # The sources of three orbital constants the derivation fixes, as calc's own
@@ -9285,7 +9310,7 @@ def dead_keys(keys=None):
              | names("launch_vehicles.csv", "name")
              | set(vc.IN_SPACE_PROCESSING_KWH_PER_KG) | {"unlimited"})
     code = ""
-    for path in (calc_path(), spacecost_delivery_path(), stage2_path(),
+    for path in (*model_files(), spacecost_delivery_path(), stage2_path(),
                  os.path.join(HERE, "worked_calculation.py")):
         with open(path, encoding="utf-8") as fh:
             code += fh.read()
@@ -10436,7 +10461,7 @@ _OWN_NOTES = (
 # package.  `origins` still opens the file and line, off the row.
 _PACKAGE_CODE = (
     (r"site-packages/spacecost/delivery\.py", "the delivery-cost code"),
-    (r"site-packages/spacevalue/cargo\.py", "the cargo-value code"),
+    (r"site-packages/space(?:value|mission)/cargo\.py", "the cargo-value code"),
     (r"site-packages/spacevalue/catalog\.py", "the pricing code"),
     (r"site-packages/spacecost/[\w/]+\.\w+", "the cost-table code"),
     (r"site-packages/spacevalue/[\w/]+\.\w+", "the pricing code"),

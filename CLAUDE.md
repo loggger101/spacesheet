@@ -53,8 +53,10 @@ it to the row the model wrote. README.md says what it does and how to run it.
   `verify_docs.py`, which its check 18 resolves. `tests/test_contract.py` holds
   the list to what the scripts read, both ways. A new name is added there, and
   merged, first.
-- **The model may be a package there** (spacemission). Take its file from
-  `calc_path()`, never from `modules/calc.py`, which may only hand over to it.
+- **The model may be a package there** (spacemission), in several files. Take
+  them from `model_files()`, `calc_path()` and `cargo_path()`, never from
+  `modules/calc.py`, which may only hand over to it; `model_constant()` says
+  which file assigns a constant.
 
 ## The derivation and the worksheet
 

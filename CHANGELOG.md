@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.2.5 (2026-12-25)
+
+Reads a model from before spacemission 0.2.0 or after it. No equation or value
+changed.
+
+- **A constant is cited in the file that assigns it.** spacemission 0.2.0 moves
+  its settings and its trajectory formulas out of `calc.py`, and the cargo
+  valuation in from spacevalue. The page looked for each in one named file.
+- The pages of 16 missions, two at each destination, were built on both. The
+  narrative documents are the same, and the worksheets differ only in the file
+  and line cited: 142 lines, each saying the same in its new place.
+
 ## v0.2.4 (2026-12-25)
 
 - **Checked at calc 1.50.1**, the stamp of the model flown on the price release
