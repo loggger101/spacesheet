@@ -3253,6 +3253,9 @@ def s_searches(out):
             elif how["kind"] == "past":
                 made = "%s * %s^%d" % (prec(how["lo"], 6),
                                        prec(how["step"], 6), how["i"])
+            elif how["kind"] == "narrow":
+                made = "sqrt(%s * %s)" % (prec(how["other"], 6),
+                                          prec(how["centre"], 6))
             else:
                 made = "%s %s sqrt(%s)" % (prec(how["centre"], 6),
                                            "/" if how["op"] == "/" else "x",
@@ -3326,6 +3329,12 @@ def s_searches(out):
                 "own with a step of %s, refined once around its best rung."
                 % (fmt(sweep["r_max"], 3), fmt(sweep["top"], 3),
                    prec(sweep["past_step"], 12))))
+        if C["narrowing"]:
+            html_out.append(para(
+                "The rungs marked narrow close in on the best of all those: "
+                "%d rounds, each pricing the geometric middle between it and "
+                "the nearest ratio already priced on either side."
+                % C["narrowing"]))
     else:
         html_out.append(para(
             "This mission does not concentrate, so there is no concentration "

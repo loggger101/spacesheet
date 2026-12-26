@@ -25,7 +25,7 @@ FROZEN = os.path.join(HERE, "frozen")
 # The newest calc release this worksheet has been checked against.  Raise it
 # only when `verification_sheet.py --check` is clean, in every other respect,
 # on a row that release wrote.
-DERIVES_CALC = "1.50.1"
+DERIVES_CALC = "1.51.0"
 
 _FLAG = "--economicspace"
 _ENV = "ECONOMICSPACE_DIR"

@@ -156,7 +156,7 @@ one:
 |---|---|
 | **read off the row** | the destination, the market model, insurance, reliability, the learning curve, the cost of capital, the surplus flag, the programme search and its N, tank mass, eclipse power, low-thrust time, launch windows, and the propellant price (from the outbound leg's cost over its mass) |
 | **refused by name** | an unknown destination, a power source that is neither solar nor RTG, the fallback delta-v pair, `model_rig_service_life` off |
-| **read from the live config, and caught** | `max_fleet_ships`, `programme_search_steps`, `concentration_search_steps`, `demand_elasticity`, `surplus_price_fraction`, `model_rig_trip_limit` and every physical scalar: each has a compared column that fails loudly when it disagrees |
+| **read from the live config, and caught** | `max_fleet_ships`, `programme_search_steps`, `refine_every_fleet_size`, `concentration_search_steps`, `concentration_narrowing_rounds`, `demand_elasticity`, `surplus_price_fraction`, `model_rig_trip_limit` and every physical scalar: each has a compared column that fails loudly when it disagrees |
 
 `model_rig_trip_limit` is the one dial a row cannot settle: wherever the
 calendar bound binds first the two readings differ only in the salvage credit.

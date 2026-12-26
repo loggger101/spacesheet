@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.3.0 (2026-12-26)
+
+- **Derives calc 1.51.0's two finer searches.** The concentration sweep ends with
+  the rounds that narrow in on its best ratio, each ratio worked out from the two
+  it is the middle of, and the fleet table lists every size between the rungs on
+  either side of the best one. The row's calc stamp says whether its run had
+  them, so an older row is derived as before.
+- **Checked at calc 1.51.0** (`DERIVES_CALC`): the best mission at each of the eight
+  destinations, all 96 quantities to the bit, and a sweep of five architectures. The
+  same eight from calc 1.50.1 still derive to the bit.
+- **The most campaigns a ship can fly is worked out where the body sets it.** On a
+  body too small to feed every trip the page printed the answer inside its own
+  working, and `--sweep` failed on it.
+- Reads a model from before spacemission 0.5.0 as well, which has neither
+  setting.
+
 ## v0.2.7 (2026-12-26)
 
 - **A page of a whole catalog says that it read no table of compositions.** It
