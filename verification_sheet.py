@@ -796,10 +796,10 @@ def derivation_path():
 
 
 def cargo_path():
-    """The installed spacevalue's cargo valuation, which calc calls to price
-    and load the hold."""
-    import spacevalue.cargo as sc
-    return os.path.abspath(sc.__file__)
+    """The cargo valuation calc calls to price and load the hold, wherever the
+    model has it: spacevalue's cargo.py, or spacemission's own from 0.2.0."""
+    home = model_module().asteroid_refinery.__module__
+    return os.path.abspath(sys.modules[home].__file__)
 
 
 def stage2_path():
@@ -10461,7 +10461,7 @@ _OWN_NOTES = (
 # package.  `origins` still opens the file and line, off the row.
 _PACKAGE_CODE = (
     (r"site-packages/spacecost/delivery\.py", "the delivery-cost code"),
-    (r"site-packages/spacevalue/cargo\.py", "the cargo-value code"),
+    (r"site-packages/space(?:value|mission)/cargo\.py", "the cargo-value code"),
     (r"site-packages/spacevalue/catalog\.py", "the pricing code"),
     (r"site-packages/spacecost/[\w/]+\.\w+", "the cost-table code"),
     (r"site-packages/spacevalue/[\w/]+\.\w+", "the pricing code"),
