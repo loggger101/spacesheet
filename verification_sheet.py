@@ -3257,6 +3257,21 @@ def grouped(table):
     return re.sub(r"<tr>((?:<td>.*?</td>)+)</tr>", span, table, flags=re.S)
 
 
+def file_read_through(name, files):
+    """What the page says of one path dial: the file it read, or why it read none."""
+    if files.get(name):
+        return "this page read it as <code>%s</code>." % D.esc(repo_path(files[name]))
+    if name == "delta_v_segments_file":
+        return ("this page reads no file through it: every Delta-v leg "
+                "is the model's own function of the body's orbit, worked "
+                "out in its own part.")
+    if name == "composition_file" and files.get("asteroid_catalog_file"):
+        return ("this page reads no file through it: the catalog it read "
+                "is a whole one, with what the class is made of on the "
+                "body's own row.")
+    raise AssertionError("no file recorded for the path dial %s" % name)
+
+
 def part_dials(S, out):
     """Every calc dial, the value this page used, and how it knows.
 
@@ -3346,23 +3361,12 @@ def part_dials(S, out):
                        "row's provenance, as the header card says"),
                  "", "", "", ""])
     for name in paths:
-        read = files.get(name)
-        if read:
-            what = ("this page read it as <code>%s</code>."
-                    % D.esc(repo_path(read)))
-        elif name == "delta_v_segments_file":
-            what = ("this page reads no file through it: every Delta-v leg "
-                    "is the model's own function of the body's orbit, worked "
-                    "out in its own part.")
-        else:
-            raise AssertionError("no file recorded for the path dial %s"
-                                 % name)
         rows.append(["<i>%s</i>" % D.esc(name),
                      dial_value(repo_path(getattr(cfg, name))),
                      cited("this process's config, as the heading says"),
                      '<span class="uses">-</span>',
-                     cited("%s <b>%s</b>" % (what, D.esc(field_line(name)))
-                           )])
+                     cited("%s <b>%s</b>" % (file_read_through(name, files),
+                                             D.esc(field_line(name))))])
     S.block(grouped(D.table(["dial", "value used", "how this page knows it",
                              "tag", "what it is (the field's own comment)"],
                             rows, "wide")))

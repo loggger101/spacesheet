@@ -99,3 +99,16 @@ def test_a_value_is_cited_where_it_is(folders, monkeypatch, column, value, home)
     assert loc["file"].endswith(home[0]) and loc["row"] == home[1]
     assert V.origin_problem(source, value) == ""
     assert V.origin_problem(source, value + 1.0)
+
+
+def test_the_settings_page_says_where_each_table_was_read_from():
+    """Both forms, and a whole catalog has no table of compositions to name."""
+    split = {"asteroid_catalog_file": "bodies.csv", "composition_file": "classes.csv"}
+    assert "classes.csv" in V.file_read_through("composition_file", split)
+    whole = {"asteroid_catalog_file": "bodies.csv"}
+    assert "the body's own row" in V.file_read_through("composition_file", whole)
+    assert "function of the body's orbit" in V.file_read_through("delta_v_segments_file", whole)
+    with pytest.raises(AssertionError, match="propellants_file"):
+        V.file_read_through("propellants_file", whole)
+    with pytest.raises(AssertionError, match="composition_file"):
+        V.file_read_through("composition_file", {})

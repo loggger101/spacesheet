@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.7 (2026-12-26)
+
+- **A page of a whole catalog says that it read no table of compositions.** It
+  stopped at the model's `composition_file` setting, which a whole catalog has no
+  file for, as soon as the dashboard listed that setting among the paths:
+  economicspace's master v1.109.0, on a catalog installed before it. No equation or
+  value changed.
+
 ## v0.2.6 (2026-12-26)
 
 - **Reads a split catalog.** Stage 1 can install the catalog as two files, the
