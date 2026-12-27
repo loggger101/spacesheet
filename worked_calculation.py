@@ -128,6 +128,12 @@ DV_AEROBRAKE_TRIM = 0.100
 # see `dv_nrho_to_lunar_surface`.
 DV_NRHO_TO_LUNAR_SURFACE = 0.730 + 2.050
 _DV_NRHO_TO_LUNAR_SURFACE_BEFORE_1300 = 0.730 + 1.870
+# calc 1.52.0 lands on a rocket stage of its own, so the two burns come apart:
+# the cruise engine flies the first and the landing stage the second.
+DV_NRHO_TO_LLO = 0.730
+DV_LUNAR_DESCENT = 2.050
+# What that stage burns, by its Module 3 row.
+LANDING_PROPELLANT = "MMH / NTO  (hypergolic)"
 _FIRST_CALC_2050_DESCENT = (1, 30, 0)
 
 
@@ -2923,7 +2929,6 @@ def context(body, archived, tables):
                                                             "max_mining_fraction")):
         import dataclasses
         cfg = dataclasses.replace(cfg, max_mining_fraction=0.05)
-    cfg = searched_settings(archived, cfg, shape["power"])
     fission = shape["power"] == "fission"
     benef = shape["beneficiated"]
     rows = set(ops["category"])
@@ -2950,6 +2955,16 @@ def context(body, archived, tables):
                      "underneath this derivation." % item)
         value = master._ops_value(ops, item, default=float("nan"))
         return record_rate("Module 3 operations", item, value) if used else value
+
+    # The stage that sets the cargo down is worked out on the return vehicle as
+    # configured, and a reactor's fixed mass is added after it.
+    landing = landing_stage(archived, cfg, shape["aero"], tables["propellants"], val)
+    if landing is not None:
+        import dataclasses
+        cfg = dataclasses.replace(
+            cfg, return_vehicle_dry_kg=landing["d_veh"] + landing["fixed"],
+            return_structure_frac_of_payload=landing["s"] + landing["per"])
+    cfg = searched_settings(archived, cfg, shape["power"])
 
     a_au = float(body["semi_major_axis_au"])
 
@@ -3284,7 +3299,9 @@ def context(body, archived, tables):
         # the table rather than assembling a name and hoping it exists.  A
         # destination with no atmosphere has no aero leg at all, and a row that
         # claimed one there would index None and fail loudly.
-        return_leg=(arch["aero_leg"] if shape["aero"] else arch["prop_leg"]),
+        return_leg=(landing["leg"] if landing is not None else
+                    arch["aero_leg"] if shape["aero"] else arch["prop_leg"]),
+        landing=landing,
         aero=shape["aero"],
         tps_frac=(cfg.heat_shield_frac_of_payload if shape["aero"] else 0.0),
         arch=arch,
@@ -3343,6 +3360,45 @@ def context(body, archived, tables):
     )
 
 
+def landing_stage(archived, cfg, aero, propellants, val):
+    """The stage that sets the cargo down on the Moon or Mars, or None.
+
+    calc 1.52.0 `land_on_rockets`.  An ion engine cannot hold up what it carries
+    against gravity, so the last burn is a rocket's and its fuel rides along from
+    Earth.  At Mars only `mars_landed_fraction` of what enters the air is cargo on
+    the ground, and the rest is an entry system.  A row without the column, or
+    with nothing in it, landed on the engine of its cruise.
+    """
+    kg = archived.get("landing_stage_kg")
+    if kg is None or pd.isna(kg) or float(kg) <= 0.0:
+        return None
+    s, d_veh = cfg.return_structure_frac_of_payload, cfg.return_vehicle_dry_kg
+    mars = cfg.delivery_destination == "mars_surface"
+    out = dict(s=s, d_veh=d_veh, share=0.0,
+               leg=("ret_lunar_orbit_prop" if not mars else "ret_mars_entry_aero"
+                    if aero else "ret_mars_low_orbit_prop"))
+    if mars and aero and cfg.mars_landed_fraction > 0.0:
+        share, shield = cfg.mars_landed_fraction, cfg.heat_shield_frac_of_payload
+        whole = 1.0 / (share * (1.0 + shield))
+        out.update(share=share, shield=shield, whole=whole, fixed=0.0,
+                   per=whole - 1.0 - s, usd=cfg.mars_entry_system_usd_per_kg)
+        return out
+    name = ("DV_LUNAR_DESCENT" if not mars else "DV_MARS_RETROPROP" if aero
+            else "DV_MARS_POWERED_DESCENT")
+    dv = globals()[name]
+    fuel = Recorded(propellants[propellants["name"] == LANDING_PROPELLANT].iloc[0],
+                    "Module 3 propellants")
+    isp, price = float(fuel["isp_vac_s"]), float(fuel["cost_usd_per_kg"])
+    tank = float(fuel["tank_kg_per_L"]) / float(fuel["density_kg_per_L"])
+    ratio = math.exp(1_000.0 * dv / (isp * G0))
+    f = (ratio - 1.0) * (1.0 + tank)
+    out.update(fuel=fuel, dv=dv, dv_name=name, isp=isp, tank=tank, ratio=ratio, f=f,
+               price=price, fixed=f * d_veh, per=f * (1.0 + s),
+               usd=((price + tank * val("Propellant tank recurring cost"))
+                    / (1.0 + tank)))
+    return out
+
+
 def searched_settings(archived, cfg, power):
     """`cfg` as this row's mission flew it.
 
@@ -3361,6 +3417,12 @@ def searched_settings(archived, cfg, power):
         return cfg
     import dataclasses
     return dataclasses.replace(cfg, **change)
+
+
+def landing_kg(C, m_pay):
+    """The landing stage under a cargo, and 0 where nothing lands on one."""
+    stage = C["landing"]
+    return 0.0 if stage is None else stage["fixed"] + stage["per"] * m_pay
 
 
 def rig_kg(archived, cfg):
@@ -3556,6 +3618,9 @@ def _mars_legs(C, r_target):
         # against gravity with no help at all.  Brutal, and the reason nobody
         # plans a Mars mission this way.
         ret_mars_surface_prop=depart + capture + DV_MARS_POWERED_DESCENT,
+        # The same two as far as the cruise engine takes them (calc 1.52.0).
+        ret_mars_entry_aero=depart,
+        ret_mars_low_orbit_prop=depart + capture,
         # A depot: nothing lands, so neither descent term applies.
         ret_mars_orbit_prop=depart + capture_1sol,
         # Aerocapture into the 1-sol ellipse and then a periapsis raise, which
@@ -3567,6 +3632,11 @@ def _mars_legs(C, r_target):
         # assembled beside the prose is a second opinion about the arithmetic,
         # and the two would drift the first time a leg changed.
         arrival={
+            "ret_mars_entry_aero": [
+                ("asteroid departure for Mars, plane change included", depart)],
+            "ret_mars_low_orbit_prop": [
+                ("asteroid departure for Mars, plane change included", depart),
+                ("capture into low Mars orbit", capture)],
             "ret_mars_surface_aero": [
                 ("asteroid departure for Mars, plane change included", depart),
                 ("terminal retropropulsion after aeroentry",
@@ -3648,6 +3718,7 @@ def _legs(C, r_target):
                 ret_cislunar_prop=match + cislunar_capture,
                 ret_lunar_surface_prop=(match + cislunar_capture
                                         + C["dv_nrho_lunar"]),
+                ret_lunar_orbit_prop=match + cislunar_capture + DV_NRHO_TO_LLO,
                 ret_leo_prop=match + leo_capture,
                 ret_leo_aero=match + DV_AEROBRAKE_TRIM,
                 ret_geo_prop=match + geo_capture,
@@ -3666,6 +3737,10 @@ def _legs(C, r_target):
             ("cislunar capture", cislunar_capture),
             ("NRHO to low lunar orbit to the surface, all propulsive",
              C["dv_nrho_lunar"])],
+        "ret_lunar_orbit_prop": [
+            ("asteroid departure, apsis match burn", match),
+            ("cislunar capture", cislunar_capture),
+            ("NRHO to low lunar orbit", DV_NRHO_TO_LLO)],
         "ret_leo_prop": [
             ("asteroid departure, apsis match burn", match),
             ("capture into LEO: the escape velocity as well as the excess",
@@ -5429,7 +5504,11 @@ def cost(C, M, n_missions, per_ship, fleet=None):
         # berthing adapter, resolved per destination in `context`.  Billed on
         # the return vehicle ACTUALLY FLOWN, whose dry mass grows with the
         # haul, rather than on the 500 kg base article.
-        "capsule": M["m_dry"] * C["capsule_per_kg"] * lc,
+        # calc 1.52.0: the landing stage inside it has a price of its own.
+        "capsule": ((M["m_dry"] * C["capsule_per_kg"] if C["landing"] is None else
+                     M["m_dry"] * C["capsule_per_kg"]
+                     - landing_kg(C, M["m_pay"])
+                     * (C["capsule_per_kg"] - C["landing"]["usd"])) * lc),
         # The heat shield is the most literally per-mission article on the
         # vehicle -- it is consumed on entry and rebuilt for the next flight --
         # so the learning curve applies to it exactly as it does to the
@@ -5969,6 +6048,7 @@ def comparable(C, B, DV, M, P, ladder):
         "max_payload_kg": M["m_pay"], "feed_processed_kg": M["feed"],
         "concentration_ratio": M["ratio"], "cargo_water_kg": M["water"],
         "containment_frac": M["c_frac"], "m_containment_kg": M["m_containment"],
+        "landing_stage_kg": landing_kg(C, M["m_pay"]),
         "m_dry_return_kg": M["m_dry"], "m_return_prop_kg": M["m_rprop"],
         "tps_mass_kg": M["m_tps"],
         # calc 1.47.0; absent before it, and reported skipped then.

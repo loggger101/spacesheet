@@ -1799,6 +1799,8 @@ MODEL_CONSTANTS = {
     "R_MOON": "R_MOON_ORBIT_KM",
     "DV_NRHO": "DV_NRHO_INSERTION_KM_S",
     "DV_NRHO_TO_LUNAR_SURFACE": "DV_NRHO_TO_LUNAR_SURFACE_KM_S",
+    "DV_NRHO_TO_LLO": "DV_NRHO_TO_LLO_KM_S",
+    "DV_LUNAR_DESCENT": "DV_LUNAR_DESCENT_KM_S",
     "DV_AEROBRAKE_TRIM": "DV_AEROBRAKE_TRIM_KM_S",
     "DV_LEO_DEORBIT": "DV_LEO_DEORBIT_KM_S",
     "R_GEO": "R_GEO_KM",
@@ -2008,6 +2010,8 @@ DERIVATION_ROWS = {
     "DV_NRHO": ("TLI  →  NRHO insertion",),
     "DV_NRHO_TO_LUNAR_SURFACE": ("NRHO  →  low lunar orbit",
                                  "LLO  →  lunar surface (descent)"),
+    "DV_NRHO_TO_LLO": ("NRHO  →  low lunar orbit",),
+    "DV_LUNAR_DESCENT": ("LLO  →  lunar surface (descent)",),
     "DV_MARS_RETROPROP": ("Mars entry  →  surface (retroprop)",),
     "DV_AEROBRAKE_TRIM": ("NEA  →  LEO delivery (aerobraked)",),
 }
@@ -3448,7 +3452,8 @@ def part_constants(S, out):
                     "judgement, with no source of its own and not part of "
                     "the fit; it binds on any leg below 0.5 / 0.00023 = "
                     "2,174 m/s (General_Research rc-534, rc-637).</span>")
-    if C["return_leg"] in ("ret_cislunar_prop", "ret_lunar_surface_prop"):
+    if C["return_leg"] in ("ret_cislunar_prop", "ret_lunar_surface_prop",
+                           "ret_lunar_orbit_prop"):
         S.put("R_M", "R_M", "lunar orbital radius", W.R_MOON, "km",
               cite_here("R_MOON", "The Moon's semi-major axis: NASA's Moon "
                         "Fact Sheet (NSSDCA) gives 0.3844 million km."))
@@ -3459,6 +3464,118 @@ def part_constants(S, out):
         source = cite_constant("DV_NRHO", W.DV_NRHO, why)
         S.put("dv_NRHO", "dv_NRHO", "NRHO insertion increment", W.DV_NRHO,
               "km/s", source)
+
+
+def tank_rate(S, C):
+    """A tank's price, once: the landing stage may have asked for it first."""
+    if "c_tank" not in S.tag:
+        S.put("c_tank", "c_tank", "propellant tank",
+              C["val"]("Propellant tank recurring cost", used=False), "$/kg",
+              cite_ops(C, "Propellant tank recurring cost")
+              + frozen_correction("Propellant tank recurring cost"))
+
+
+def landing_steps(S, C):
+    """The return vehicle with the stage that sets the cargo down (calc 1.52.0).
+
+    Registers `d0` and `f_str`, which is all the sizing reads of it.
+    """
+    L, cfg = C["landing"], C["cfg"]
+    S.prose("An ion engine pushes with a few newtons, so it cannot lower this "
+            "cargo onto a surface.  A landing stage does, and it rides along from "
+            "Earth: its mass is added to the return vehicle's, a fixed part and a "
+            "part for each kilogram of cargo.")
+    S.put("d_veh", "d_veh", "return-vehicle dry-mass floor", L["d_veh"], "kg",
+          cite_config("return_vehicle_dry_kg"))
+    S.put("f_base", "f_base", "return structure per kg of payload: restraint, "
+          "tankage and berthing or parachute", L["s"], "-",
+          cite_config("return_structure_frac_of_payload"))
+    if L["share"]:
+        S.put("x_land", "x_land", "cargo on the ground per kg that enters the air",
+              L["share"], "-", cite_config("mars_landed_fraction"))
+        S.put("h_land", "h_land", "heat shield per kg of returned stack",
+              L["shield"], "-", cite_config("heat_shield_frac_of_payload"))
+        S.step("f_land", "f_land", "entry system thrown away, per kg of cargo",
+               "1 / (x_land * (1 + h_land)) - 1 - f_base",
+               "1 / (%s * (1 + %s)) - 1 - %s"
+               % (P(L["share"]), P(L["shield"]), P(L["s"])), L["per"], "-",
+               ["x_land", "h_land", "f_base"],
+               "goods sent from Earth land the same share, which is what makes a "
+               "kilogram on Mars worth what it is")
+        parts, kg = ["d_veh"], []
+    else:
+        row = L["fuel"]
+
+        def cell(key, symbol, what, column, unit):
+            """One number off the landing fuel's Stage 3 row."""
+            S.put(key, symbol, what, float(row.raw(column)), unit,
+                  cite_table_row(row, "propellants.csv", row.raw("name"),
+                                 ("status",), column=column))
+
+        cell("isp_land", "I_land", "specific impulse of the landing fuel",
+             "isp_vac_s", "s")
+        cell("tk_land", "k_land", "its tank, per litre held", "tank_kg_per_L", "kg/L")
+        cell("rho_land", "rho_land", "its density", "density_kg_per_L", "kg/L")
+        S.step("t_land", "t_land", "tank per kg of landing fuel", "k_land / rho_land",
+               "%s / %s" % (P(row.raw("tank_kg_per_L")), P(row.raw("density_kg_per_L"))),
+               L["tank"], "-", ["tk_land", "rho_land"])
+        S.put("dv_land", "dv_land", "the landing burn", L["dv"], "km/s",
+              cite_constant(L["dv_name"], L["dv"], ""))
+        if "g0" not in S.tag:
+            S.put("g0", "g_0", "standard gravity", W.G0, "m/s2",
+                  cite_here("G0", "The CODATA standard gravity, exact by definition."))
+        S.step("R_land", "R_land", "mass ratio of the landing burn",
+               "exp(1000 dv_land / (I_land * g_0))", "exp(1000 * %s / (%s * %s))"
+               % (P(L["dv"]), P(L["isp"]), P(W.G0)), L["ratio"], "-",
+               ["dv_land", "isp_land", "g0"])
+        S.step("k_stage", "s_land", "landing stage per kg it sets down",
+               "(R_land - 1) * (1 + t_land)",
+               "(%s - 1) * (1 + %s)" % (P(L["ratio"]), P(L["tank"])), L["f"], "-",
+               ["R_land", "t_land"])
+        S.step("m_L0", "m_L0", "landing stage under an empty hold", "s_land * d_veh",
+               "%s * %s" % (P(L["f"]), P(L["d_veh"])), L["fixed"], "kg",
+               ["k_stage", "d_veh"])
+        S.step("f_land", "f_land", "and per kg of cargo", "s_land * (1 + f_base)",
+               "%s * (1 + %s)" % (P(L["f"]), P(L["s"])), L["per"], "-",
+               ["k_stage", "f_base"])
+        parts, kg = ["d_veh", "m_L0"], [L["fixed"]]
+    if C["power_source"] == "fission":
+        S.put("m_R0", "m_R0", "the part of a reactor's mass that does not scale "
+              "with its power", cfg.reactor_fixed_kg, "kg",
+              cite_config("reactor_fixed_kg"))
+        parts, kg = parts + ["m_R0"], kg + [cfg.reactor_fixed_kg]
+    S.step("d0", "d_0", "return-vehicle dry-mass floor, all of it", " + ".join(parts),
+           " + ".join(P(x) for x in [L["d_veh"]] + kg), cfg.return_vehicle_dry_kg,
+           "kg", parts)
+    S.step("f_str", "f_str", "return structure per kg of payload, with the landing "
+           "stage", "f_base + f_land", "%s + %s" % (P(L["s"]), P(L["per"])),
+           cfg.return_structure_frac_of_payload, "-", ["f_base", "f_land"])
+
+
+def landing_price(S, C, M):
+    """What the landing stage weighs under this cargo, and a kilogram's price."""
+    L = C["landing"]
+    if L["share"]:
+        S.step("m_land", "m_land", "entry system thrown away", "f_land * m_pay",
+               "%s * %s" % (P(L["per"]), P(M["m_pay"])),
+               W.landing_kg(C, M["m_pay"]), "kg", ["f_land", "m_pay"])
+        S.put("c_land", "c_land", "a kilogram of it", L["usd"], "$/kg",
+              cite_config("mars_entry_system_usd_per_kg"))
+        return
+    S.step("m_land", "m_land", "landing stage, fuel and tanks",
+           "m_L0 + f_land * m_pay", "%s + %s * %s"
+           % (P(L["fixed"]), P(L["per"]), P(M["m_pay"])),
+           W.landing_kg(C, M["m_pay"]), "kg", ["m_L0", "f_land", "m_pay"])
+    tank_rate(S, C)
+    row = L["fuel"]
+    S.put("c_lf", "c_lf", "landing fuel", L["price"], "$/kg",
+          cite_table_row(row, "propellants.csv", row.raw("name"), ("status",),
+                         column="cost_usd_per_kg"))
+    tank = C["val"]("Propellant tank recurring cost", used=False)
+    S.step("c_land", "c_land", "a kilogram of the landing stage",
+           "(c_lf + t_land * c_tank) / (1 + t_land)", "(%s + %s * %s) / (1 + %s)"
+           % (P(L["price"]), P(L["tank"]), P(tank), P(L["tank"])), L["usd"], "$/kg",
+           ["c_lf", "t_land", "c_tank"])
 
 
 def return_leg_steps(S, out, leg):
@@ -3530,7 +3647,8 @@ def return_leg_steps(S, out, leg):
                   exact(leg["cos_i"]), P(W.V_EARTH)),
                leg["mars_depart"], "km/s", ["vtA2", "va2", "cos_i", "v_E"])
         keys.append("depM")
-        if name in ("ret_mars_surface_prop", "ret_mars_orbit_prop"):
+        if name in ("ret_mars_surface_prop", "ret_mars_orbit_prop",
+                    "ret_mars_low_orbit_prop"):
             S.step("vtM2", "v_t,Mars^2", "transfer speed at Mars, squared",
                    "2 / a_Mars - 1 / a_tM",
                    "2 / %s - 1 / %s" % (exact(W.A_MARS_AU), exact(a_tm)), vm2,
@@ -3542,7 +3660,7 @@ def return_leg_steps(S, out, leg):
                    leg["v_inf_mars"], "km/s", ["vtM2", "a_Mars", "v_E"])
             const("mu_M", "mu_M", "Mars gravitational parameter", W.MU_MARS,
                   "km3/s2", "MU_MARS", _MU_MARS_WHY)
-        if name == "ret_mars_surface_prop":
+        if name in ("ret_mars_surface_prop", "ret_mars_low_orbit_prop"):
             const("r_Mpark", "r_M,park", "low Mars orbit radius",
                   W.R_MARS_PARK, "km", "R_MARS_PARK", "3,396.2 km of Mars "
                   "radius plus a 200 km parking orbit.")
@@ -3562,6 +3680,8 @@ def return_leg_steps(S, out, leg):
                       exact(leg["v_inf_mars"]), exact(v_c)),
                    leg["mars_capture"], "km/s", ["vescM", "vinfM", "vcM"])
             keys.append("capM")
+            if name == "ret_mars_low_orbit_prop":
+                return keys
             keys.append(const("dv_desc", "dv_desc", "powered descent with "
                               "no atmospheric help",
                               W.DV_MARS_POWERED_DESCENT, "km/s",
@@ -3612,12 +3732,13 @@ def return_leg_steps(S, out, leg):
                               "aerocapture", W.DV_AEROBRAKE_TRIM, "km/s",
                               "DV_AEROBRAKE_TRIM", "Charged at the Earth "
                               "aerobrake trim."))
-        else:
+        elif name != "ret_mars_entry_aero":
             raise AssertionError("no derivation for the return leg %r" % name)
         return keys
 
     keys.append("dv_match")
-    if name in ("ret_cislunar_prop", "ret_lunar_surface_prop"):
+    if name in ("ret_cislunar_prop", "ret_lunar_surface_prop",
+                "ret_lunar_orbit_prop"):
         S.step("a_ell", "a_ell", "the bound capture ellipse",
                "(r_LEO + R_M) / 2",
                "(%s + %s) / 2" % (P(W.R_LEO), P(W.R_MOON)),
@@ -3634,6 +3755,11 @@ def return_leg_steps(S, out, leg):
                                          P(W.DV_NRHO)),
                leg["cap"], "km/s", ["v_hyp", "v_ell", "dv_NRHO"])
         keys.append("dv_cap")
+        if name == "ret_lunar_orbit_prop":
+            keys.append(const("dv_LLO", "dv_NRHO-LLO", "NRHO to low lunar "
+                              "orbit", W.DV_NRHO_TO_LLO, "km/s",
+                              "DV_NRHO_TO_LLO", "The cruise engine stops here, "
+                              "and the landing stage flies the rest."))
         if name == "ret_lunar_surface_prop":
             const_name = ("DV_NRHO_TO_LUNAR_SURFACE"
                           if C["dv_nrho_lunar"] == W.DV_NRHO_TO_LUNAR_SURFACE
@@ -4324,7 +4450,9 @@ def fixed_point_steps(S, out):
            "Payload is solved for, not specified, and the solve is "
            "circular: payload sets feed, feed sets the draw, the draw sets "
            "the plant, and the plant comes out of the payload budget.")
-    if C["power_source"] == "fission":
+    if C["landing"] is not None:
+        landing_steps(S, C)
+    elif C["power_source"] == "fission":
         import master
         run = master.CALC_CONFIG
         S.put("d_veh", "d_veh", "return-vehicle dry-mass floor",
@@ -4341,10 +4469,11 @@ def fixed_point_steps(S, out):
         S.put("d0", "d_0", "return-vehicle dry-mass floor",
               C["cfg"].return_vehicle_dry_kg, "kg",
               cite_config("return_vehicle_dry_kg"))
-    S.put("f_str", "f_str", "return structure per kg of payload: "
-          "restraint, tankage and berthing or parachute",
-          C["cfg"].return_structure_frac_of_payload, "-",
-          cite_config("return_structure_frac_of_payload"))
+    if C["landing"] is None:
+        S.put("f_str", "f_str", "return structure per kg of payload: "
+              "restraint, tankage and berthing or parachute",
+              C["cfg"].return_structure_frac_of_payload, "-",
+              cite_config("return_structure_frac_of_payload"))
     S.put("c_seal", "c_seal", "volatile containment per kg of water",
           C["contain_per_kg"], "kg/kg",
           cite_ops(C, "Volatile cargo containment"))
@@ -7770,10 +7899,19 @@ def part_cost(S, out):
               cite_config("model_learning_curve")
               + "  " + OFF_MARK + "<i>learning_curve_factor</i>), so it is "
               "exactly 1.0.")
+    capsule = ("m_dry * c_cap * LC", "%s * %s * %s"
+               % (P(M["m_dry"]), P(C["capsule_per_kg"]), P(K["lc"])),
+               ["m_dry", "c_cap", "lc"])
+    if C["landing"] is not None:
+        landing_price(S, C, M)
+        capsule = ("(m_dry * c_cap - m_land * (c_cap - c_land)) * LC",
+                   "(%s * %s - %s * (%s - %s)) * %s"
+                   % (P(M["m_dry"]), P(C["capsule_per_kg"]),
+                      P(W.landing_kg(C, M["m_pay"])), P(C["capsule_per_kg"]),
+                      P(C["landing"]["usd"]), P(K["lc"])),
+                   ["m_dry", "c_cap", "m_land", "c_land", "lc"])
     S.step("L_capsule", "C_cap", "the vehicle that meets the cargo",
-           "m_dry * c_cap * LC",
-           "%s * %s * %s" % (P(M["m_dry"]), P(C["capsule_per_kg"]), P(K["lc"])),
-           lines["capsule"], "$", ["m_dry", "c_cap", "lc"],
+           capsule[0], capsule[1], lines["capsule"], "$", capsule[2],
            "billed on the return vehicle ACTUALLY FLOWN, whose dry mass "
            "grows with the haul, not on the base article")
     if lines["tps"] > 0:
@@ -7819,10 +7957,7 @@ def part_cost(S, out):
                   P(C["val"]("Electric propulsion system recurring cost",
                              used=False)), P(K["lc"])),
                lines["ep"], "$", ["P_ep", arr_key, "c_kW", "lc"])
-    S.put("c_tank", "c_tank", "propellant tank",
-          C["val"]("Propellant tank recurring cost", used=False), "$/kg",
-          cite_ops(C, "Propellant tank recurring cost")
-          + frozen_correction("Propellant tank recurring cost"))
+    tank_rate(S, C)
     if rep["share"] > 0:
         S.step("L_tank", "C_tank", "tankage",
                "((m_tank,ret + m_tank,out) * c_tank "
