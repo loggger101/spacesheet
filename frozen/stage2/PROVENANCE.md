@@ -14,9 +14,9 @@ Every entry keeps the frozen value. None proposes a replacement. The rc-
 numbers are revision candidates in
 [General_Research](https://github.com/loggger101/General_Research); "current
 spacevalue" means spacevalue main at 0.8.2 (data contract 1.22.1) when the
-entries were written; since master v1.100.0 this repository pins spacevalue
-v0.9.2 (data contract 1.23.0), whose treatments of the columns below are
-unchanged.
+entries were written. economicspace moved to v0.9.2 (data contract 1.23.0) at
+its master v1.100.0 and to contract 1.25.0 at v1.107.0, and both publish the
+same values for these rows in the columns below.
 
 The sets this file covers are `mineral_value-1.12.0/` (cislunar) and the
 top-level `mineral_value_catalog.mars_surface.csv` and
@@ -26,7 +26,10 @@ sits in the pinned price release a live cell reads
 master v1.89.0; it re-prices the five quoted metals from the 2026-12-02 closes
 and moves every other price used in space with its delivered cost, by a few
 parts per million at the Moon and about a quarter at the Mars surface, and none
-of the columns below), it carries the same limits.
+of the columns below), it carries the same limits. So does
+`prices-2026-12-02c`, which economicspace has installed since master v1.107.0:
+compared with `-02b` at all eight destinations on 2026-12-26, the rows named
+here differ only in some of their `notes`.
 
 Since master v1.84.0 the verification worksheet prints the entry beside any
 Stage 2 input whose row carries the value below, in a span that part 18 strips
