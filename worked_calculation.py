@@ -954,6 +954,16 @@ def dials_in_force(C):
             C["narrowing"], "the row's calc stamp, %s: the rounds date from "
             "calc 1.51.0, and from it this process's config is read, which "
             "<i>concentration_ratio</i> holds to the run" % terms["stamp"]),
+        "size_ep_on_flown_load": (C["ep_flown"], "the row's calc stamp, %s: "
+                                  "on by default since calc 1.52.0, and from "
+                                  "it this process's config is read, which "
+                                  "<i>ep_thrust_yr</i> holds to the run"
+                                  % terms["stamp"]),
+        "search_rig_size": (C["rig_searched"], "on only where the row carries "
+                            "<i>mining_rig_kg</i> (calc 1.52.0 and later)"),
+        **({"mining_hardware_kg": (C["rig_kg"], "<i>mining_rig_kg</i> on the "
+                                   "row, the size the run's search chose")}
+           if C["rig_searched"] else {}),
         "scale_tps_with_entry_speed": (C["tps_scaled"], "on only where the "
                                        "row carries <i>tps_frac</i> (calc "
                                        "1.47.0 and later) and the config "
@@ -2539,7 +2549,7 @@ def run_propellant_price(pro, archived, cfg=None):
                 f = float(archived.get("fleet_ships") or n)
                 m_at = float(archived.get("m_at_asteroid_kg") or 0.0)
                 if n > 1.0 and m_at > 0.0:
-                    mass *= 1.0 - (1.0 - f / n) * (cfg.mining_hardware_kg / m_at)
+                    mass *= 1.0 - (1.0 - f / n) * (rig_kg(archived, cfg) / m_at)
             recovered = cost / mass
             if abs(recovered - table_price) > 1e-9 * max(1.0, abs(table_price)):
                 used, moved = recovered, table_price
@@ -3265,9 +3275,21 @@ def context(body, archived, tables):
         # only mean the term was off.
         windows=windows_on,
         recovery=cfg.beneficiation_recovery,
-        rate_kg_yr=cfg.mining_hardware_kg
+        rig_kg=rig_kg(archived, cfg),
+        rate_kg_yr=rig_kg(archived, cfg)
         * cfg.mining_rate_kg_per_day_per_kg_rig * 365.25,
     )
+
+
+def rig_kg(archived, cfg):
+    """The mining rig this row flew.
+
+    calc 1.52.0 `search_rig_size` picks one a body and writes `mining_rig_kg`;
+    without the column every mission flew the configured one.
+    """
+    if archived is not None and "mining_rig_kg" in archived:
+        return float(archived["mining_rig_kg"])
+    return cfg.mining_hardware_kg
 
 
 def delivery_chain(C):
@@ -3988,6 +4010,146 @@ def _ep_units(C, cas, R, layout=None):
                 w_ret=w_ret, units=units, flew="pair")
 
 
+def _flown_loads(C, R, m_pay, hardware_kg, d0, struct_frac):
+    """Both legs' propellant for a payload the loop chose, not the cascade's.
+
+    calc's `_flown_propellant_kg`, in its association: `hardware_kg` stays at
+    the body and `d0` flies home, the electric stage in whichever it rides.
+    """
+    s_tps = 1.0 + C["tps_frac"]
+    dry = m_pay * (1.0 + struct_frac) + d0
+    m_after = R["k_ret"] * s_tps * dry
+    m_rprop = m_after * (R["R_ret"] - 1.0)
+    m_dry = d0 + struct_frac * m_pay
+    m_at = (hardware_kg + m_dry + C["tps_frac"] * (m_pay + m_dry)
+            + R["t"] * m_rprop + (0.0 if C["isru"] else m_rprop))
+    m_oprop = m_at * R["k_out"] * (R["R_out"] - 1.0)
+    return dict(m_pay=m_pay, hardware_kg=hardware_kg, d0=d0,
+                struct_frac=struct_frac, s_tps=s_tps, m_after=m_after,
+                m_dry=m_dry, m_rprop=m_rprop, m_at=m_at, m_oprop=m_oprop,
+                m_prop=m_oprop + m_rprop, m_prop_ep=m_oprop + m_rprop,
+                ep_out=m_oprop, ep_ret=m_rprop)
+
+
+# calc 1.52.0's two constants for the solve below.
+STAGE_RTOL, STAGE_SOLVES = 1e-6, 30
+
+
+def _ep_solved(C, R, m_pay, others_kg, struct_frac, size):
+    """calc 1.52.0 `_stage_on_flown_load`: the electric stage that flies a
+    payload the rocket has room to spare for, and itself, or None.
+
+    `size(loads)` is the stage two legs' fuel asks for, with its `share` that
+    flies home.  Fuel is linear in the mass left at the body and in the mass
+    flown home, and a unit's mass is linear in its fuel at a given thrust time,
+    so both masses are solved outright; two units also split the thrust time by
+    their fuel, and that one number is closed in on by a secant kept between the
+    shortest time either unit can push itself in.  Returns the stage, with the
+    loads it was sized on and every try for the page.
+    """
+    cfg, tps = C["cfg"], C["tps_frac"]
+    back = R["k_ret"] * (1.0 + tps) * (R["R_ret"] - 1.0)
+    push = R["k_out"] * (R["R_out"] - 1.0)
+    drag = 1.0 + tps + (R["t"] + (0.0 if C["isru"] else 1.0)) * back
+    left = home = low = high = 0.0
+    bare = tried = before = None
+    tries = []
+    for _ in range(STAGE_SOLVES):
+        loads = _flown_loads(C, R, m_pay, others_kg + left,
+                             cfg.return_vehicle_dry_kg + home, struct_frac)
+        m_out, m_ret = loads["ep_out"], loads["ep_ret"]
+        ep = size(loads)
+        kg, share = ep["mass"], ep["share"]
+        tries.append(dict(left=left, home=home, m_out=m_out, m_ret=m_ret,
+                          mass=kg, share=share))
+        if (abs(kg - (left + home)) <= STAGE_RTOL * kg
+                and abs(kg * share - home) <= STAGE_RTOL * kg):
+            ep["solve"] = dict(loads, others=others_kg, left=left, home=home,
+                               tries=tries)
+            return ep
+        if bare is None:
+            bare = m_out, m_ret
+        if not 0.0 < share < 1.0:
+            per_fuel = kg / (m_out + m_ret)
+            burns = push * drag + back if share else push
+            if not per_fuel * burns < 1.0:
+                return None
+            both = per_fuel * (bare[0] + bare[1]) / (1.0 - per_fuel * burns)
+            left, home = (0.0, both) if share else (both, 0.0)
+            continue
+        per_ret = kg * share / m_ret
+        per_out = kg * (1.0 - share) / m_out
+        whole = per_out * per_ret / (per_out + per_ret)
+        asked = whole / per_out
+        time_out = asked
+        if tried is None:
+            low, high = whole * push, 1.0 - whole * back
+            if not low < high:
+                return None
+        else:
+            off = asked - tried
+            if off > 0.0:
+                low = tried
+            else:
+                high = tried
+            if before is not None and off != before[1]:
+                time_out = tried - (off * (tried - before[0])
+                                    / (off - before[1]))
+            before = (tried, off)
+        if not low < time_out < high:
+            time_out = 0.5 * (low + high)
+        tried = time_out
+        per_out, per_ret = whole / time_out, whole / (1.0 - time_out)
+        home = per_ret * bare[1] / (1.0 - per_ret * back)
+        left = (per_out * (bare[0] + push * drag * home)
+                / (1.0 - per_out * push))
+    return None
+
+
+def _ep_flown(C, R, m_pay, cas_pay, hw_in, ep_kg, carried, d_ret, struct_frac,
+              layout):
+    """calc 1.52.0 `size_ep_on_flown_load`: the stage sized on the fuel flown.
+
+    None where the cascade's own load is the flown one, a full rocket carrying
+    all of its fuel from Earth; False where no stage can push itself.
+    """
+    lifts_less = m_pay < cas_pay
+    if not (C["isru"] or lifts_less):
+        return None
+
+    def size(loads, how):
+        """The stage these loads ask for, and its share that flies home."""
+        if C["ep_units"]:
+            return _ep_units(C, loads, R, how)
+        ep = _ep_stage(C, loads["m_prop_ep"])
+        ep["share"] = 1.0 if C["carry_ep_home"] else 0.0
+        return ep
+
+    loads = _flown_loads(C, R, m_pay, hw_in - carried, d_ret, struct_frac)
+    ep = size(loads, layout)
+    ep["loads"] = loads
+    if lifts_less:
+        how = "one" if ep["share"] == 1.0 else "two"
+        ep = _ep_solved(C, R, m_pay, hw_in - ep_kg, struct_frac,
+                        lambda got: size(got, how))
+        if ep is None:
+            return False
+        ep["loads"] = ep["solve"]
+    return ep
+
+
+def _ep_burn_yr(C, ep, m_oprop, m_rprop):
+    """calc 1.52.0: the years the stage flown takes to burn the fuel flown, at
+    its own thrust.  Two units burn one after the other, each its own leg's."""
+    ve = C["isp"] * G0
+    year = 365.25 * 24.0 * 3600.0
+    share = ep.get("share") or 0.0
+    if 0.0 < share < 1.0:
+        return (m_oprop * ve / year / (ep["thrust"] * (1.0 - share))
+                + m_rprop * ve / year / (ep["thrust"] * share))
+    return (m_oprop + m_rprop) * ve / year / ep["thrust"]
+
+
 # The last guard the cascade refused on, for the message when every rung fails.
 # Recorded rather than returned, so that `return None` stays one word at each
 # of the nine sites that use it: a cascade that reported its own reason through
@@ -4147,10 +4309,10 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
     # calc 1.50.0 `search_ep_layout`: the lighter layout of each pass, one
     # shared stage throughout and one unit per leg throughout are three
     # missions, each solved and priced whole, and the best on the objective
-    # flies (the first on a tie).  Under ISRU the stage is sized with no return
-    # fuel, where all three are the same mission.
+    # flies (the first on a tie).  Under ISRU the stage was sized with no return
+    # fuel before calc 1.52.0, where all three are the same mission.
     if (C["electric"] and C["ep_units"] and C["ep_search"] and layout is None
-            and not C["isru"]):
+            and not (C["isru"] and not C["ep_flown"])):
         pair = []
         for how in ("free", "one", "two"):
             m = mass_and_clock(C, B, DV, ratio, cap, depth, attempt, damped0,
@@ -4341,7 +4503,7 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
         # the stay rather than carried, so it moves and blends with them.
         iplant_in = (isru_plant(C, isru_prop, stay_est - DV["window_wait"])
                      if C.get("isru_plant_rate", 0.0) > 0 else 0.0)
-        hw_in = (cfg.mining_hardware_kg + plant_kg + ep_kg + refinery_kg
+        hw_in = (C["rig_kg"] + plant_kg + ep_kg + refinery_kg
                  + iplant_in)
         # Hardware that flies home is in the return dry mass and not in the
         # hardware the outbound leg delivers, so the solve carries it once.
@@ -4389,6 +4551,16 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
                         trial_pay, new_isru_feed,
                         ratio if C["beneficiated"] else 1.0, struct, "loop")
                 return refuse("the ISRU feed alone exceeds what the rig can dig or the body allows")
+        if C["electric"] and C["ep_flown"]:
+            on_fuel = _ep_flown(C, R, trial_pay, cas["m_pay"], hw_in, ep_kg,
+                                carried, d_ret, struct, layout)
+            if on_fuel is False:
+                return refuse("no electric stage is enough for its own mass "
+                              "on this trip")
+            if on_fuel is not None:
+                ep = on_fuel
+                if C["ep_units"]:
+                    new_share = ep["share"]
         # A raw mission digs exactly what it flies: there is no feed above
         # the payload, so no ratio, and the hold is the body's own mix.
         trial_feed = (min(trial_pay * ratio,
@@ -4464,6 +4636,9 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
                        # calc 1.47.0: what flew home in this pass's solve,
                        # and the share the stage it sized will fly home.
                        "carried_in": carried, "d_ret": d_ret,
+                       # calc 1.52.0: the load the stage was sized for, and
+                       # the ISRU feed that load was held under.
+                       "trial": trial_pay, "isru_feed_in": isru_feed,
                        "share_in": ep_share, "share": new_share})
         # Five tests, in the model's own order and with its own tolerances:
         # three masses and the stay relative at 1%, the containment fraction
@@ -4501,6 +4676,15 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
             step = 0.5
             damped += 1
             limit += master._DAMP_EXTRA_PASSES
+        if (C["electric"] and C["ep_flown"] and damped and step < 0.5
+                and i == limit < master._DAMP_MOST_PASSES):
+            # calc 1.52.0: still closing in when its passes ran out.
+            step *= 2.0
+            limit += master._DAMP_EXTRA_PASSES
+            backoffs.append({"n": i, "hw_tried": hw_in, "step": step,
+                             "why": "every pass closed, but the loop had not "
+                                    "settled in its passes, so the step "
+                                    "doubles and it gets as many again"})
     # A damped loop must settle: a blend's stage was sized for neither of the
     # stacks it lies between, so the model refuses one that runs out of passes.
     if damped and not settled:
@@ -4567,7 +4751,9 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
     # calc v1.45.0 `reclose_volume_capped_hold`: a hold the fairing clipped
     # is solved again with the volume as its ceiling, so the loop closes on
     # the payload flown.  Where that solve fails the clipped one stands.
-    if (C["gr"]["reclose_volume_capped_hold"] and models_boiloff
+    # So is one whose electric stage was sized for the hold before the clip.
+    if (C["gr"]["reclose_volume_capped_hold"]
+            and (models_boiloff or (C["electric"] and C["ep_flown"]))
             and not demand <= vol_cap and m_pay == vol_cap
             and depth < master._EXACT_REPAIRS):
         again = optional(lambda: mass_and_clock(
@@ -4646,7 +4832,7 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
     if C["power_source"] == "rtg" and draw > cfg.rtg_max_power_w:
         return refit_to_plant_ceiling(m_pay, draw, dig_yr, "settled")
     plant_kg = draw / C["plant_w_per_kg"] if draw > 0 else 0.0
-    hw = (cfg.mining_hardware_kg + plant_kg + ep["mass"] + refinery_kg
+    hw = (C["rig_kg"] + plant_kg + ep["mass"] + refinery_kg
           + isru_plant_kg)
 
     # Under ISRU only the empty tank rides the outbound leg; the propellant is
@@ -4711,6 +4897,10 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
                                   depth + 1, over, damped0 + damped,
                                   resize=resize, layout=layout)
 
+    if C["electric"] and C["ep_flown"] and ep["thrust"] > 0:
+        # The stage's thrust is fixed; the fuel it has to burn is now known.
+        # A new dict: `cas` and the passes keep the one the loop sized.
+        ep = dict(ep, thrust_yr=_ep_burn_yr(C, ep, m_oprop, m_rprop))
     stay = dig_yr + DV["window_wait"]
     t_out = max(0.5, TAU_CRUISE_FIT_YR_PER_M_S * DV["dv_out"])
     t_back = max(0.5, TAU_CRUISE_FIT_YR_PER_M_S * DV["dv_ret"])
@@ -5090,7 +5280,7 @@ def cost(C, M, n_missions, per_ship, fleet=None):
           if terms["learning"] else 1.0)
     # calc v1.25.0: the refinery plant rides with the rig and is costed as it.
     # calc v1.32.0: the ISRU plant rides with the rig and is costed as it.
-    rig_total = ((cfg.mining_hardware_kg + M.get("refinery", 0.0)
+    rig_total = ((C["rig_kg"] + M.get("refinery", 0.0)
                   + M.get("isru_plant", 0.0))
                  * val("Mining payload recurring cost"))
     share = max(1, min(per_ship, M["trips"]))
@@ -5128,13 +5318,13 @@ def cost(C, M, n_missions, per_ship, fleet=None):
               "tank_usd": 0.0}
     if C["gr"]["model_repeat_manifest"] and n_missions > 1:
         first = fleet if fleet is not None else math.ceil(n_missions / share)
-        rig_frac = cfg.mining_hardware_kg / M["m_at"]
+        rig_frac = C["rig_kg"] / M["m_at"]
         fuel_kg = rig_frac * M["m_oprop"]
         tank_kg = rig_frac * M["m_tank_out"]
         repeat = {
             "share": 1.0 - first / n_missions, "first": first,
             "rig_frac": rig_frac, "fuel": fuel_kg, "tank": tank_kg,
-            "launch_usd": ((cfg.mining_hardware_kg + fuel_kg + tank_kg)
+            "launch_usd": ((C["rig_kg"] + fuel_kg + tank_kg)
                            * float(C["veh"]["usd_per_kg_to_leo"])),
             "oprop_usd": fuel_kg * prop_cost,
             "tank_usd": tank_kg * val("Propellant tank recurring cost")}
@@ -5962,6 +6152,13 @@ def build(archived, label, body=None, run_beneficiated=None):
     C["every_fleet"] = finer and bool(C["cfg"].refine_every_fleet_size)
     C["narrowing"] = (int(C["cfg"].concentration_narrowing_rounds)
                       if finer else 0)
+    # calc 1.52.0: the electric stage sized on the fuel it burns.  No column, so
+    # the row's calc stamp says whether its run had it; `ep_thrust_yr`, which
+    # was the target to the digit before, holds the config to a newer row.
+    C["rig_searched"] = archived is not None and "mining_rig_kg" in archived
+    C["ep_flown"] = (run_calc_at_least(archived, (1, 52, 0))
+                     and bool(getattr(C["cfg"], "size_ep_on_flown_load",
+                                      False)))
     C["liberation_whole"] = run_calc_at_least(archived, (1, 35, 0))
     C["carry_ep_home"] = (run_calc_at_least(archived, (1, 39, 0))
                           and bool(getattr(C["cfg"], "carry_ep_home", False)))
@@ -6572,6 +6769,8 @@ BORROWED = {
         "data", "the share of the ceiling the repair after those aims at"),
     "_DAMP_EXTRA_PASSES": (
         "shape", "the passes the sizing loop is given once it has backed off"),
+    "_DAMP_MOST_PASSES": (
+        "shape", "the most passes a loop that backed off is given in all"),
     "_G_SI": ("data", "the gravitational constant, for the surface-escape "
                       "gate"),
     "_LOAD_RESIZE_TRIES": (

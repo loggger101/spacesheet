@@ -4444,7 +4444,7 @@ def fixed_point_steps(S, out):
               "at to the sizing it computed" % P(last["step"]) if blended
               else "at the PREVIOUS pass"),
            (" + ".join(P(v) for v in
-                       [C["cfg"].mining_hardware_kg, last["plant_in"],
+                       [C["rig_kg"], last["plant_in"],
                         last["ep_in"]]
                        + ([last["refinery_in"]] if with_ref else [])
                        + ([last["isru_plant_in"]] if with_iplant else []))
@@ -5259,8 +5259,11 @@ def throughput_steps(S, out):
     """What the rig can dig in the longest stay: a per-body constant."""
     C, M = out["C"], out["M"]
     S.put("m_rig", "m_rig", "mining hardware mass",
-          C["cfg"].mining_hardware_kg, "kg",
-          cite_config("mining_hardware_kg"))
+          C["rig_kg"], "kg",
+          read_from(page_file("output_filename"), row=out["designation"],
+                    column="mining_rig_kg")
+          + ", the size the run's search chose for this body"
+          if C["rig_searched"] else cite_config("mining_hardware_kg"))
     rate_rig = S.put("gamma", "gamma", "mining rate per kg of rig",
                      C["cfg"].mining_rate_kg_per_day_per_kg_rig,
                      "kg/day per kg of rig",
@@ -5269,12 +5272,84 @@ def throughput_steps(S, out):
                   C["cfg"].max_mining_duration_yr, "yr",
                   cite_config("max_mining_duration_yr"))
     S.step("rate", "rate", "rig throughput", "m_rig * gamma * 365.25",
-           "%s * %s * 365.25" % (P(C["cfg"].mining_hardware_kg), P(rate_rig)),
+           "%s * %s * 365.25" % (P(C["rig_kg"]), P(rate_rig)),
            C["rate_kg_yr"], "kg/yr", ["m_rig", "gamma"])
     S.step("throughput", "throughput", "all the rig can move in one stay",
            "rate * t_dig,max",
            "%s * %s" % (P(C["rate_kg_yr"]), P(t_max)),
            M["throughput"], "kg", ["rate", "t_max"])
+
+
+def stage_solve_steps(S, out, solve):
+    """calc 1.52.0: the load that does not fill the rocket, and the electric
+    stage that flies it and itself.
+
+    The tries are the model's (`_stage_on_flown_load`); the steps after this
+    table work the last one out and show that it gives itself back.  Returns
+    the tags and symbols of the load, the hardware left at the body and the
+    dry mass flown home.
+    """
+    C, M, B = out["C"], out["M"], out["B"]
+    last, cap = M["passes"][-1], M["payload_cap"]
+    feed_in = last["isru_feed_in"]
+    S.prose("<b>The load does not fill the rocket</b> (calc 1.52.0 "
+            "<i>size_ep_on_flown_load</i>), so nothing but the stage's own "
+            "mass says what it burns: a heavier stage burns more, which asks "
+            "for a heavier stage.  The model solves for the one that is "
+            "enough for its own fuel.")
+    if feed_in:
+        S.put("isru_feed_in", "feed_ISRU,in", "the fuel's rock at the state "
+              "the last pass was solved at", feed_in, "kg",
+              "<b>Derived on this page</b>: what the pass before it sized, by "
+              "the rule worked out in %s." % ref("settled"))
+    dug = ("throughput" if not feed_in else
+           "max(0, throughput - feed_ISRU,in)",
+           P(M["throughput"]) if not feed_in else
+           "max(0, %s - %s)" % (P(M["throughput"]), P(feed_in)))
+    limits = [("m_pay,cf", P(M["cascade"]["m_pay"])),
+              ("m_min", P(B["mineable"])), dug]
+    uses = ["m_pay_cf", "m_min", "throughput"]
+    if feed_in:
+        uses.append("isru_feed_in")
+    if cap is not None:
+        limits.append(("m_cap", P(cap)))
+        uses.append("m_cap")
+    S.step("m_pay_lim", "m_pay,lim", "the load the last pass took",
+           "min(%s)" % ", ".join(sym for sym, _n in limits),
+           "min(%s)" % ", ".join(num for _s, num in limits),
+           solve["m_pay"], "kg", uses,
+           "the closed form is what the rocket could lift; the smallest of "
+           "the rest is what there is to carry")
+    S.step("m_rest", "m_rest", "the hardware besides the stage",
+           "m_hw,solved - m_EP,in",
+           "%s - %s" % (P(M["hw_solved"]), P(last["ep_in"])),
+           solve["others"], "kg",
+           ["hw_solved"] + (["T_state"] if "T_state" in S.tag else []),
+           "m_EP,in is the EP stage in the hardware above")
+    S.block(D.table(["try", "stage left at the body (kg)",
+                     "stage flown home (kg)", "fuel out (kg)",
+                     "fuel home (kg)", "stage that fuel asks for (kg)",
+                     "of which home"],
+                    [[str(n), P(t["left"]), P(t["home"]), P(t["m_out"]),
+                      P(t["m_ret"]), P(t["mass"]), P(t["share"])]
+                     for n, t in enumerate(solve["tries"], 1)], "wide"),
+            rerun="<b>Each row is the steps below at that row's stage</b>; "
+                  "the last one is worked out in full.", key="T_stage")
+    done = "<b>Derived on this page</b>: the last row of the table of tries."
+    S.put("m_left", "m_EP,left", "the stage left at the body, at the last "
+          "try", solve["left"], "kg", done)
+    S.put("m_home", "m_EP,fly", "the stage flown home, at the last try",
+          solve["home"], "kg", done)
+    S.step("hw_ep", "m_hw,ep", "the hardware the outbound leg leaves at the "
+           "body", "m_rest + m_EP,left",
+           "%s + %s" % (P(solve["others"]), P(solve["left"])),
+           solve["hardware_kg"], "kg", ["m_rest", "m_left"])
+    S.step("d_ep", "d_ret,ep", "the dry mass that flies home besides the "
+           "cargo", "d_0 + m_EP,fly",
+           "%s + %s" % (P(C["cfg"].return_vehicle_dry_kg), P(solve["home"])),
+           solve["d0"], "kg", ["d0", "m_home"])
+    return ("m_pay_lim", "m_pay,lim", "hw_ep", "m_hw,ep", "d_ep",
+            "d_ret,ep")
 
 
 def ep_stage_steps(S, out):
@@ -5290,6 +5365,9 @@ def ep_stage_steps(S, out):
                "0", 0.0, "kg", ["s_tps"])
     else:
         ep = M["ep"]
+        # calc 1.52.0: the loads the stage was sized on, where they are not
+        # the closed form's own.
+        flown = ep.get("loads")
         S.prose("Sized on the converging pass's propellant load.  Array "
                 "and power train scale with POWER; the thruster scales "
                 "with THRUST, which owes nothing to efficiency.")
@@ -5315,12 +5393,19 @@ def ep_stage_steps(S, out):
         hw_tag, hw_sym = (("hw_cf", "m_hw,cf") if homed
                           else ("hw_solved", "m_hw,solved"))
         d_tag, d_sym = ("d_ret", "d_ret") if homed else ("d0", "d_0")
+        pay_tag, pay_sym = "m_pay_cf", "m_pay,cf"
+        if flown is not None:
+            cas = flown
+        if ep.get("solve"):
+            pay_tag, pay_sym, hw_tag, hw_sym, d_tag, d_sym = (
+                stage_solve_steps(S, out, ep["solve"]))
         dry = cas["m_pay"] * (1.0 + cas["struct_frac"]) + cas["d0"]
         S.step("dry_cf", "dry_cf", "the returning stack the closed form "
-               "solved", "m_pay,cf (1 + f_solved) + %s" % d_sym,
+               "solved" if not ep.get("solve") else "the returning stack at "
+               "that load", "%s (1 + f_solved) + %s" % (pay_sym, d_sym),
                "%s * (1 + %s) + %s" % (P(cas["m_pay"]),
                                        P(cas["struct_frac"]), P(cas["d0"])),
-               dry, "kg", ["m_pay_cf", "f_solved", d_tag])
+               dry, "kg", [pay_tag, "f_solved", d_tag])
         S.step("after_cf", "m_after,cf", "post-burn, at that pass",
                "k_ret * s_TPS * dry_cf",
                "%s * %s * %s" % (P(R_["k_ret"]), P(cas["s_tps"]), P(dry)),
@@ -5329,7 +5414,7 @@ def ep_stage_steps(S, out):
                "m_after,cf (R_ret - 1)",
                "%s * (%s - 1)" % (P(cas["m_after"]), P(R_["R_ret"])),
                cas["m_rprop"], "kg", ["after_cf", "R_ret"])
-        if C["isru"]:
+        if C["isru"] and flown is None:
             S.step("at_cf", "m_at,cf", "at the asteroid, at that pass",
                    hw_sym + " + " + d_sym + " + f_solved m_pay,cf + tps_frac "
                    "dry_cf + t m_rprop,cf",
@@ -5345,30 +5430,33 @@ def ep_stage_steps(S, out):
             # calc's closed form forms the dry return mass first and sums
             # onto the hardware in that grouping; see `closed_form`.
             S.step("mdry_cf", "m_dry,cf", "the dry return vehicle, at that "
-                   "pass", "%s + f_solved m_pay,cf" % d_sym,
+                   "pass", "%s + f_solved %s" % (d_sym, pay_sym),
                    "%s + %s * %s" % (P(cas["d0"]), P(cas["struct_frac"]),
                                      P(cas["m_pay"])),
-                   cas["m_dry"], "kg", [d_tag, "f_solved", "m_pay_cf"])
+                   cas["m_dry"], "kg", [d_tag, "f_solved", pay_tag])
+            # Fuel made at the body is not hauled there; its tank is.
             S.step("at_cf", "m_at,cf", "at the asteroid, at that pass",
-                   hw_sym + " + m_dry,cf + tps_frac (m_pay,cf + m_dry,cf) "
-                   "+ t m_rprop,cf + m_rprop,cf",
-                   "%s + %s + %s * (%s + %s) + %s * %s + %s"
+                   hw_sym + " + m_dry,cf + tps_frac (%s + m_dry,cf) "
+                   "+ t m_rprop,cf" % pay_sym
+                   + ("" if C["isru"] else " + m_rprop,cf"),
+                   "%s + %s + %s * (%s + %s) + %s * %s"
                    % (P(cas["hardware_kg"]), P(cas["m_dry"]),
                       P(C["tps_frac"]), P(cas["m_pay"]), P(cas["m_dry"]),
-                      P(R_["t"]), P(cas["m_rprop"]), P(cas["m_rprop"])),
+                      P(R_["t"]), P(cas["m_rprop"]))
+                   + ("" if C["isru"] else " + %s" % P(cas["m_rprop"])),
                    cas["m_at"], "kg",
-                   [hw_tag, "mdry_cf", "tps_frac", "m_pay_cf", "tank_frac",
+                   [hw_tag, "mdry_cf", "tps_frac", pay_tag, "tank_frac",
                     "rprop_cf"])
         S.step("oprop_cf", "m_oprop,cf", "outbound propellant, at that pass",
                "m_at,cf k_out (R_out - 1)",
                "%s * %s * (%s - 1)" % (P(cas["m_at"]), P(R_["k_out"]),
                                        P(R_["R_out"])),
                cas["m_oprop"], "kg", ["at_cf", "k_out", "R_out"])
-        if C["isru"]:
+        if C["isru"] and flown is None:
             # calc's ISRU cascade hands the stage sizing a PLACEHOLDER: the
             # empty stack's outbound load and no return propellant.  The
             # page shows the load the model used, and says that it is not
-            # the load flown.
+            # the load flown.  calc 1.52.0 sizes it on the load flown.
             empty = cas["hardware_kg"] + R_["k_ret"] * cas["s_tps"] * cas["d0"]
             S.step("empty_cf", "m_empty", "the stack with no payload, as the "
                    "ISRU cascade states it",
@@ -5396,7 +5484,9 @@ def ep_stage_steps(S, out):
                    "%s + %s" % (P(cas["m_oprop"]), P(cas["m_rprop"])),
                    cas["m_prop_ep"], "kg", ["oprop_cf", "rprop_cf"],
                    "the converging pass's propellant: the stage flown is the "
-                   "one that pass sized")
+                   "one that pass sized"
+                   + (", and it burns the fuel made at the body too"
+                      if C["isru"] else ""))
         secs = C["cfg"].ep_target_thrust_yr * 365.25 * 24.0 * 3600.0
         S.step("t_burn_s", "t_burn (s)", "thrust time, in seconds",
                "t_burn * 365.25 * 24 * 3600",
@@ -5439,6 +5529,12 @@ def ep_stage_steps(S, out):
         if units:
             ep_unit_steps(S, C, M, units)
         home_share_steps(S, C, M)
+        if ep.get("solve"):
+            tried = ep["solve"]["left"] + ep["solve"]["home"]
+            S.prose("<b>The stage asked for is the stage aboard</b>: %s kg "
+                    "for the fuel burnt with %s kg on board, inside the "
+                    "model's one part in a million."
+                    % (P(ep["mass"]), P(tried)))
 
 
 def hold_walk(S, out):
@@ -5908,7 +6004,7 @@ def part_settled(S, out):
     if M.get("isru_plant", 0.0) > 0:
         S.step("m_hw", "m_hw", "hardware, as flown",
                "m_rig + m_plant + m_EP + m_ref + m_iplant",
-               "%s + %s + %s + %s + %s" % (P(C["cfg"].mining_hardware_kg),
+               "%s + %s + %s + %s + %s" % (P(C["rig_kg"]),
                                            P(M["plant"]), P(M["ep"]["mass"]),
                                            P(M.get("refinery", 0.0)),
                                            P(M["isru_plant"])),
@@ -5917,14 +6013,14 @@ def part_settled(S, out):
     elif M.get("refinery", 0.0) > 0:
         S.step("m_hw", "m_hw", "hardware, as flown",
                "m_rig + m_plant + m_EP + m_ref",
-               "%s + %s + %s + %s" % (P(C["cfg"].mining_hardware_kg),
+               "%s + %s + %s + %s" % (P(C["rig_kg"]),
                                       P(M["plant"]), P(M["ep"]["mass"]),
                                       P(M["refinery"])),
                M["hw"], "kg", ["m_rig", "m_plant", "m_EP", "m_ref"])
     else:
         S.step("m_hw", "m_hw", "hardware, as flown",
                "m_rig + m_plant + m_EP",
-               "%s + %s + %s" % (P(C["cfg"].mining_hardware_kg),
+               "%s + %s + %s" % (P(C["rig_kg"]),
                                  P(M["plant"]), P(M["ep"]["mass"])),
                M["hw"], "kg", ["m_rig", "m_plant", "m_EP"])
 
@@ -6260,6 +6356,30 @@ def stack_steps(S, out):
 
 
 # ------------------------------------------------------------ 9. the clock
+def burn_steps(S, C, M):
+    """calc 1.52.0: how long the stage flown burns the fuel flown."""
+    ep, share = M["ep"], M["ep_share"]
+    if ep.get("flew") == "pair":
+        S.step("t_thrust", "t_thrust", "thrust time, one unit after the other",
+               "(m_oprop v_e / (T (1 - s_home)) + m_rprop v_e / (T s_home)) "
+               "/ (365.25 * 24 * 3600)",
+               "(%s * %s / (%s * (1 - %s)) + %s * %s / (%s * %s)) "
+               "/ (365.25 * 24 * 3600)"
+               % (P(M["m_oprop"]), P(C["ve"]), P(ep["thrust"]), P(share),
+                  P(M["m_rprop"]), P(C["ve"]), P(ep["thrust"]), P(share)),
+               ep["thrust_yr"], "yr",
+               ["m_oprop", "ve", "T_ep", "s_home", "m_rprop"],
+               "each unit burns its own leg's fuel.  Its thrust and its mass "
+               "both go as that fuel over its time, so s_home splits either")
+        return
+    S.step("t_thrust", "t_thrust", "thrust time, on the fuel flown",
+           "(m_oprop + m_rprop) v_e / (T * 365.25 * 24 * 3600)",
+           "(%s + %s) * %s / (%s * 365.25 * 24 * 3600)"
+           % (P(M["m_oprop"]), P(M["m_rprop"]), P(C["ve"]), P(ep["thrust"])),
+           ep["thrust_yr"], "yr", ["m_oprop", "m_rprop", "ve", "T_ep"],
+           "sized for t_burn on the last pass's load, so it lands beside it")
+
+
 def part_clock(S, out):
     """Periods, the wait for a window, the two duration clocks, the cadence."""
     C, M, DV = out["C"], out["M"], out["DV"]
@@ -6284,11 +6404,15 @@ def part_clock(S, out):
            "t_out + t_stay + t_back",
            "%s + %s + %s" % (P(M["t_out"]), P(M["stay"]), P(M["t_back"])),
            M["chem_fit"], "yr", ["t_out_yr", "stay", "t_back_yr"])
+    burn_tag, burn_sym = "t_burn_yr", "t_burn"
+    if M["electric_floor"] > 0 and C["ep_flown"]:
+        burn_tag, burn_sym = "t_thrust", "t_thrust"
+        burn_steps(S, C, M)
     if M["electric_floor"] > 0:
         S.step("e_floor", "elec", "electric floor: thrust time + stay",
-               "t_burn + t_stay",
+               "%s + t_stay" % burn_sym,
                "%s + %s" % (P(M["ep"]["thrust_yr"]), P(M["stay"])),
-               M["electric_floor"], "yr", ["t_burn_yr", "stay"],
+               M["electric_floor"], "yr", [burn_tag, "stay"],
                "the cruise fit is calibrated to CHEMICAL transfers; an "
                "electric stage is governed by burn time instead")
     S.step("T_miss", "T_miss", "mission duration",
@@ -7279,7 +7403,7 @@ def part_cost(S, out):
                "F rigs serve N flights; each rig's first flight carries it")
         S.step("rep_frac", "x_rig", "the rig's share of the arriving mass",
                "m_rig / m_at",
-               "%s / %s" % (P(C["cfg"].mining_hardware_kg), P(M["m_at"])),
+               "%s / %s" % (P(C["rig_kg"]), P(M["m_at"])),
                rep["rig_frac"], "-", ["m_rig", "m_at"],
                "outbound fuel and tank are linear in what arrives, so this "
                "share of each carried the rig")
@@ -7288,7 +7412,7 @@ def part_cost(S, out):
                "+ x_rig * m_tank,out) * c_veh",
                "%s * %s - %s * (%s + %s * %s + %s * %s) * %s"
                % (P(M["m_launch"]), P(C["veh"].raw("usd_per_kg_to_leo")),
-                  P(rep["share"]), P(C["cfg"].mining_hardware_kg),
+                  P(rep["share"]), P(C["rig_kg"]),
                   P(rep["rig_frac"]), P(M["m_oprop"]),
                   P(rep["rig_frac"]), P(M["m_tank_out"]),
                   P(C["veh"].raw("usd_per_kg_to_leo"))),
@@ -7369,7 +7493,7 @@ def part_cost(S, out):
     if M.get("isru_plant", 0.0) > 0:
         S.step("C_rig_total", "C_rig", "one rig and the plants on it, built once",
                "(m_rig + m_ref + m_iplant) * c_rig",
-               "(%s + %s + %s) * %s" % (P(C["cfg"].mining_hardware_kg),
+               "(%s + %s + %s) * %s" % (P(C["rig_kg"]),
                                         P(M.get("refinery", 0.0)),
                                         P(M["isru_plant"]),
                                         P(C["val"]("Mining payload recurring cost",
@@ -7379,14 +7503,14 @@ def part_cost(S, out):
     elif M.get("refinery", 0.0) > 0:
         S.step("C_rig_total", "C_rig", "one rig and its refinery, built once",
                "(m_rig + m_ref) * c_rig",
-               "(%s + %s) * %s" % (P(C["cfg"].mining_hardware_kg),
+               "(%s + %s) * %s" % (P(C["rig_kg"]),
                                    P(M["refinery"]),
                                    P(C["val"]("Mining payload recurring cost",
                                               used=False))),
                K["rig_total"], "$", ["m_rig", "m_ref", "c_rig"])
     else:
         S.step("C_rig_total", "C_rig", "one rig, built once", "m_rig * c_rig",
-               "%s * %s" % (P(C["cfg"].mining_hardware_kg),
+               "%s * %s" % (P(C["rig_kg"]),
                             P(C["val"]("Mining payload recurring cost",
                                        used=False))),
                K["rig_total"], "$", ["m_rig", "c_rig"])
@@ -8779,7 +8903,7 @@ def part_checks(S, out):
     ident("the hardware ledger",
           "m_hw", M["hw"],
           "m_rig + m_plant + m_EP" + (" + m_ref" if ref_on else ""),
-          (C["cfg"].mining_hardware_kg + M["plant"] + M["ep"]["mass"]
+          (C["rig_kg"] + M["plant"] + M["ep"]["mass"]
            + M.get("refinery", 0.0)),
           ["m_hw", "m_rig", "m_plant", "m_EP"] + (["m_ref"] if ref_on
                                                   else []))

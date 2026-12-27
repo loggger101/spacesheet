@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.4.0 (2026-12-27)
+
+- **Derives calc 1.52.0's electric stage.** It is sized on the fuel the mission
+  burns, made at the body or not. Where the load does not fill the rocket the page
+  shows each try at the stage that flies its own fuel, works the last one out, and
+  shows that it gives itself back. The thrust time in the mission clock is worked
+  from the fuel and the thrust, one unit after the other where there are two.
+- **Derives the sizing loop's extra passes**: a loop that backed off and has not
+  settled doubles its step.
+- **Reads the mining rig off the row** (`mining_rig_kg`), where the run searched
+  its size. A row without that column has the config's one size, as before.
+- An older row's page is the same but for the tables of settings and of names,
+  which gain the two switches and one constant.
+
 ## v0.3.0 (2026-12-26)
 
 - **Derives calc 1.51.0's two finer searches.** The concentration sweep ends with

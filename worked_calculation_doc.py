@@ -690,7 +690,7 @@ def s_nomenclature(out):
              prec(cfg.ep_target_thrust_yr, 4), "yr", "A"],
         ]
     vehicle_rows += [
-        ["m_rig", "mining hardware mass", prec(cfg.mining_hardware_kg, 8),
+        ["m_rig", "mining hardware mass", prec(C["rig_kg"], 8),
          "kg", "A"],
         ["d_0", "return-vehicle dry mass floor",
          prec(cfg.return_vehicle_dry_kg, 6), "kg", "A"],
@@ -1891,7 +1891,7 @@ def s_cascade(out):
                 if len(pair) > 1 and all(math.isfinite(p) for p in pair)
                 else ", the only one of the two that closed"))))
     ledger = [
-        ("mining rig", fmt(C["cfg"].mining_hardware_kg, 1, "kg")),
+        ("mining rig", fmt(C["rig_kg"], 1, "kg")),
         ("power system", fmt(M["plant"], 1, "kg")),
         ("electric stage", fmt(M["ep"]["mass"], 1, "kg")),
     ]
@@ -2197,6 +2197,8 @@ def s_cascade(out):
         # would produce a stage the run did not fly and a mass ledger that
         # does not add up.
         seconds = C["cfg"].ep_target_thrust_yr * 365.25 * 24.0 * 3600.0
+        # calc 1.52.0: the load flown, with the stage itself aboard.
+        on = ep.get("loads") or cas
         # calc 1.47.0: where two units flew, this is the one stage they were
         # weighed against, and the units follow it.
         pair = ep.get("flew") == "pair"
@@ -2204,12 +2206,14 @@ def s_cascade(out):
         html_out.append(deriv([
             ("t_burn", "= %s yr * 365.25 * 24 * 3600 = %s s"
              % (prec(C["cfg"].ep_target_thrust_yr, 4), prec(seconds, 12))),
-            ("m_prop", "= %s kg" % prec(cas["m_prop"], 12),
+            ("m_prop", "= %s kg" % prec(on["m_prop"], 12),
              "the converging pass's load, which is what the stage is sized "
-             "on"),
+             "on" + (", its own mass aboard: the load does not fill the "
+                     "rocket, so the stage is solved for the one that is "
+                     "enough for its own fuel" if ep.get("solve") else "")),
             ("P", "= m_prop v_e^2 / (2 eta t_burn)"),
             ("", "= %s * %s / (2 * %s * %s)"
-             % (prec(cas["m_prop"], 12), prec(C["ve"] ** 2, 12),
+             % (prec(on["m_prop"], 12), prec(C["ve"] ** 2, 12),
                 prec(C["thruster_eff"], 4), prec(seconds, 12))),
             ("", "= %s W" % prec(sh["power"], 12)),
             ("T", "= m_prop v_e / t_burn = %s N" % prec(sh["thrust"], 12)),
@@ -2851,7 +2855,7 @@ def s_clock(out):
     ]
     clock = [
         ("rate", "= m_rig * gamma * 365.25 = %s * %s * 365.25 = %s kg/yr"
-         % (prec(cfg.mining_hardware_kg, 8),
+         % (prec(C["rig_kg"], 8),
             prec(cfg.mining_rate_kg_per_day_per_kg_rig, 4),
             prec(C["rate_kg_yr"], 12))),
         ("t_dig", "= rock moved / rate = %s / %s = %s yr"
@@ -2869,8 +2873,10 @@ def s_clock(out):
          % prec(M["chem_fit"], 12)),
     ]
     if M["electric_floor"] > 0:
-        clock.append(("electric floor", "= t_burn + t_stay = %s + %s = %s yr"
-                      % (prec(cfg.ep_target_thrust_yr, 4),
+        clock.append(("electric floor", "= t_%s + t_stay = %s + %s = %s yr"
+                      % ("thrust" if C["ep_flown"] else "burn",
+                         prec(M["ep"]["thrust_yr"], 12 if C["ep_flown"]
+                              else 4),
                          prec(M["stay"], 12), prec(M["electric_floor"], 12))))
     clock += [
         ("T_miss", "= max(1, %s) = %s yr"
@@ -3682,19 +3688,19 @@ def s_cost(out):
     ]
     rig_terms = [
         ("C_rig", "= m_rig * c_rig = %s * %s = %s"
-         % (prec(C["cfg"].mining_hardware_kg, 8),
+         % (prec(C["rig_kg"], 8),
             prec(C["val"]("Mining payload recurring cost"), 8),
             usd(cst["rig_total"], 2)),
          "one rig, built once")
         if not (M.get("refinery") or M.get("isru_plant")) else
         ("C_rig", "= (m_rig + m_ref) * c_rig = (%s + %s) * %s = %s"
-         % (prec(C["cfg"].mining_hardware_kg, 8), prec(M["refinery"], 12),
+         % (prec(C["rig_kg"], 8), prec(M["refinery"], 12),
             prec(C["val"]("Mining payload recurring cost"), 8),
             usd(cst["rig_total"], 2)),
          "one rig and the refinery on it, built once")
         if not M.get("isru_plant") else
         ("C_rig", "= (m_rig + m_ref + m_iplant) * c_rig = (%s + %s + %s) * %s = %s"
-         % (prec(C["cfg"].mining_hardware_kg, 8), prec(M.get("refinery", 0.0), 12),
+         % (prec(C["rig_kg"], 8), prec(M.get("refinery", 0.0), 12),
             prec(M["isru_plant"], 12),
             prec(C["val"]("Mining payload recurring cost"), 8),
             usd(cst["rig_total"], 2)),
@@ -3759,7 +3765,7 @@ def s_cost(out):
              % (rep["first"], P["n"], prec(rep["share"], 12)),
              "the flights that carry no rig"),
             ("rig / arrival", "= m_rig / m_at = %s / %s = %s"
-             % (prec(C["cfg"].mining_hardware_kg, 8), prec(M["m_at"], 12),
+             % (prec(C["rig_kg"], 8), prec(M["m_at"], 12),
                 prec(rep["rig_frac"], 12))),
             ("fuel for it", "= %s * %s = %s kg"
              % (prec(rep["rig_frac"], 12), prec(M["m_oprop"], 12),
