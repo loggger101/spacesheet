@@ -22,8 +22,14 @@
 - **Derives a mission on a reactor** (`power_source` fission): one specific mass for the
   plant and the electric stage, its fixed mass on the return vehicle, its own price a
   watt. The worked calculation refuses one by name.
+- **Derives the stage that lands the cargo on the Moon and Mars** (`land_on_rockets`):
+  its fuel, its dry mass and, at Mars, the entry system that holds the cargo to the
+  share that goods from Earth land with. What it weighs is carried from departure, so
+  the page works it out before the return vehicle, and prices it on its own. The row's
+  `landing_stage_kg` column says whether its run had it.
 - Held to 168 missions of a trial run at the eight destinations, six of them on a
-  reactor, all 96 quantities to the bit.
+  reactor, all 96 quantities to the bit, and to 72 at the two surfaces with the
+  landing stage.
 - **A load just past its market's ceiling is worked out to more figures.** The page
   took the small difference of two large rounded numbers, and `--sweep` failed on two
   such missions at geo and leo.
