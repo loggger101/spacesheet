@@ -23,7 +23,7 @@
   plant and the electric stage, its fixed mass on the return vehicle, its own price a
   watt. The worked calculation refuses one by name.
 - Held to 168 missions of a trial run at the eight destinations, six of them on a
-  reactor's, all 96 quantities to the bit.
+  reactor, all 96 quantities to the bit.
 - **A load just past its market's ceiling is worked out to more figures.** The page
   took the small difference of two large rounded numbers, and `--sweep` failed on two
   such missions at geo and leo.
