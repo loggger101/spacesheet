@@ -345,6 +345,9 @@ def terms_sentence(terms):
     if terms["surplus_frac"] > 0:
         on.append("a surplus sale at %s of full price"
                   % pct(terms["surplus_frac"], 0))
+    elif terms["surplus_frac"] < 0:
+        on.append("a surplus sale down a demand curve of elasticity %g"
+                  % -terms["surplus_frac"])
     elif terms["market"] == "capacity_cap":
         off.append("any sale past a market ceiling")
     parts = []
@@ -1995,6 +1998,11 @@ def s_cascade(out):
          % (pct(0.25, 0), fmt(C["rho"], 2)), fmt(M["vol_cap"], 0)],
         ["rocket equation", "the closed form above", fmt(cas["m_pay"], 0)],
     ]
+    if M["payload_cap"] is not None and not M.get("repair"):
+        caps_rows.append(["the searched load", "calc 1.52.0 "
+                          "<em>search_load</em>: smaller loads are tried on "
+                          "their merits, and this one cost least per dollar "
+                          "sold", fmt(M["payload_cap"], 0)])
     # Every repair the flown solve descends from, in the model's order, each
     # shown as its own closed form at that solve's numbers, so it is derived
     # on the page rather than asserted.  One of a chain was all it showed,
@@ -3233,6 +3241,15 @@ def s_market(out):
             "did. The ceiling still bounds the programme, because the "
             "marginal kilogram past it is worth strictly less than the one "
             "before it." % (pct(frac, 0), fmt(rev["surplus"], 1))))
+    elif frac < 0:
+        html_out.append(note(
+            "ok",
+            "Material past a ceiling <strong>sells for less the more of it "
+            "there is</strong>: %s kg of this load did. A market "
+            "that takes one ceiling at the full price takes x of them at "
+            "x^(-1/%g) of it, each kilogram sells at the price that clears it, "
+            "and those before it keep theirs."
+            % (fmt(rev["surplus"], 1), -frac)))
     else:
         html_out.append(note(
             "warn",
@@ -3259,6 +3276,9 @@ def s_searches(out):
             elif how["kind"] == "past":
                 made = "%s * %s^%d" % (prec(how["lo"], 6),
                                        prec(how["step"], 6), how["i"])
+            elif how["kind"] == "load":
+                made = "the load search's, at %s kg or less" % fmt(
+                    how["limit"], 0)
             elif how["kind"] == "narrow":
                 made = "sqrt(%s * %s)" % (prec(how["other"], 6),
                                           prec(how["centre"], 6))
@@ -4325,6 +4345,9 @@ def document(out):
     the order in which each quantity becomes derivable: nothing on the page
     depends on a number that appears later.
     """
+    if out.get("C", {}).get("power_source") == "fission":
+        raise SystemExit("this document does not cover a mission on a reactor; "
+                         "verification_sheet.py derives it")
     body = [s_header(out), version_notice(out["terms"]["stamp"]), contents()]
     for anchor, _title in SECTION_ORDER:
         html_out = SECTION_FN[anchor](out)

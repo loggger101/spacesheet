@@ -11,6 +11,19 @@
   settled doubles its step.
 - **Reads the mining rig off the row** (`mining_rig_kg`), where the run searched
   its size. A row without that column has the config's one size, as before.
+- **Derives the price that falls past a market's ceiling** (`surplus_price_curve`).
+  Each phase sold past one shows how many ceilings were sold before it and after it,
+  and what that stretch of the demand curve is worth. The row's calc stamp says
+  whether its run had it.
+- **Reads what else the run searched off the row**: the burn time the electric stage is
+  sized for (`ep_burn_limit_yr`), and the load and the concentration ratio of a mission
+  that carries less than it could (`load_limit_kg`, `load_limit_ratio`). The page prices
+  that load as one more rung beside the full ones, so it still has to win.
+- **Derives a mission on a reactor** (`power_source` fission): one specific mass for the
+  plant and the electric stage, its fixed mass on the return vehicle, its own price a
+  watt. The worked calculation refuses one by name.
+- Held to 168 missions of a trial run at the eight destinations, six of them on a
+  reactor's, all 96 quantities to the bit.
 - **A load just past its market's ceiling is worked out to more figures.** The page
   took the small difference of two large rounded numbers, and `--sweep` failed on two
   such missions at geo and leo.

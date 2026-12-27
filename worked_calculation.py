@@ -769,8 +769,14 @@ def terms_in_force(row, cfg):
         # market models bound nothing, so there is no surplus for a second
         # price tier to apply to and reporting one would describe a mechanism
         # that did not run.
+        # calc 1.52.0 `surplus_price_curve`: below 0, minus the elasticity of
+        # the demand curve the cargo past a ceiling sells down, as calc's
+        # `surplus_terms` says it to every sale.
         "surplus_frac": (
-            max(0.0, min(1.0, float(cfg.surplus_price_fraction)))
+            (-float(cfg.demand_elasticity)
+             if run_calc_at_least(row, (1, 52, 0))
+             and getattr(cfg, "surplus_price_curve", False)
+             else max(0.0, min(1.0, float(cfg.surplus_price_fraction))))
             if has_surplus_col and market == "capacity_cap" and not walled
             and getattr(cfg, "sell_surplus_at_discount", False)
             else 0.0),
@@ -873,7 +879,7 @@ def dials_in_force(C):
         "apply_wacc_compounding": (terms["wacc"], "<i>wacc_multiplier_upfront"
                                    "</i> on the row: exactly 1.0 means a zero "
                                    "rate"),
-        "sell_surplus_at_discount": (terms["surplus_frac"] > 0.0,
+        "sell_surplus_at_discount": (terms["surplus_frac"] != 0.0,
                                      "<i>unsold_payload_kg</i> and "
                                      "<i>surplus_payload_kg</i> on the row, "
                                      "which are exclusive: mass in the first "
@@ -992,6 +998,27 @@ def dials_in_force(C):
             "not recoverable from the row; the compared columns "
             "<i>surplus_payload_kg</i> and <i>market_clearing_fraction</i> "
             "hold it to the run")
+    if hasattr(C["cfg"], "surplus_price_curve"):
+        out["surplus_price_curve"] = (
+            terms["surplus_frac"] < 0.0, "the row's calc stamp, %s: the flag "
+            "dates from calc 1.52.0, and from it this process's config is read, "
+            "which <i>market_clearing_fraction</i> holds to the run"
+            % terms["stamp"])
+        out["search_burn_time"] = (
+            C["burn_searched"], "on only where the row carries "
+            "<i>ep_burn_limit_yr</i> (calc 1.52.0 and later)")
+        out["search_load"] = (
+            C["load_searched"], "on only where the row carries "
+            "<i>load_limit_kg</i> (calc 1.52.0 and later)")
+    if C["burn_searched"]:
+        out["ep_target_thrust_yr"] = (
+            C["cfg"].ep_target_thrust_yr, "<i>ep_burn_limit_yr</i> on the row, "
+            "the burn time the run's search chose")
+    if C["power_source"] == "fission":
+        out["return_vehicle_dry_kg"] = (
+            C["cfg"].return_vehicle_dry_kg, "<i>power_source</i> on the row: "
+            "the part of a reactor's mass that does not scale flies with the "
+            "return vehicle")
     if not terms["searched"]:
         out["nre_amortization_missions"] = (
             terms["n_fixed"], "<i>programme_missions</i> on the row: with the "
@@ -2332,6 +2359,17 @@ def raw_hold(payload_kg, phases, bulk):
             "surplus": 0.0, "usd_per_kg": bulk}
 
 
+def curve_ceilings(start, end, elasticity):
+    """What cargo fetches between `start` and `end` ceilings sold, in ceilings
+    at the full price: the area under x ^ (-1 / elasticity), which is where
+    demand of constant elasticity clears each kilogram past the first ceiling.
+    """
+    e = 1.0 - 1.0 / elasticity
+    if e == 0.0:
+        return math.log(end / start)
+    return (end ** e - start ** e) / e
+
+
 def raw_sale(load, phases, caps, keys, surplus_frac):
     """What a run-of-mine hold actually sells, clipped per market.
 
@@ -2349,12 +2387,16 @@ def raw_sale(load, phases, caps, keys, surplus_frac):
     in-space demand classes), and its allowance goes to the dearer phase
     first, as the model grants it: every grant is settled in price order
     before the sum, which keeps the hold's order.
+
+    A negative `surplus_frac` is calc 1.52.0's falling price: past its ceiling a
+    market pays down a demand curve of that elasticity, dearest phase first, and
+    a second phase selling into it goes on from where the first one stopped.
     """
     price = {n: p for n, _f, p in phases}
     remaining = dict(caps)
     value = unsold = surplus = 0.0
     names = list(load["mix"])
-    grants, offered = {}, {}
+    grants, offered, past, curve = {}, {}, {}, {}
     order = sorted(names, key=lambda n: -price[n])
     for name in order:
         kg = load["mix"][name]
@@ -2363,6 +2405,14 @@ def raw_sale(load, phases, caps, keys, surplus_frac):
         offered[name] = allowance
         grants[name] = allowance if kg > allowance else kg
         remaining[key] = 0.0 if kg > allowance else allowance - kg
+        if surplus_frac < 0.0 and kg > allowance and caps[key] > 0.0:
+            start = past.get(key, 1.0)
+            end = start + (kg - allowance) / caps[key]
+            curve[name] = dict(ceiling=caps[key], start=start, end=end,
+                               elasticity=-surplus_frac,
+                               fetched=caps[key] * curve_ceilings(
+                                   start, end, -surplus_frac))
+            past[key] = end
     # Recorded and never read here, exactly as in `knapsack`: the document
     # needs to show which phase met its ceiling and by how much, and a sale
     # reported only by its total cannot say.  Listed in the order the
@@ -2377,16 +2427,20 @@ def raw_sale(load, phases, caps, keys, surplus_frac):
             if surplus_frac > 0.0:
                 value += over * price[name] * surplus_frac
                 surplus += over
+            elif name in curve:
+                value += curve[name]["fetched"] * price[name]
+                surplus += over
             else:
                 unsold += over
             walk.append({"phase": name, "price": price[name], "hold": kg,
                          "allowance": allowance, "full": grants[name],
-                         "over": over, "bound": True})
+                         "over": over, "bound": True,
+                         "curve": curve.get(name)})
         else:
             value += kg * price[name]
             walk.append({"phase": name, "price": price[name], "hold": kg,
                          "allowance": allowance, "full": kg,
-                         "over": 0.0, "bound": False})
+                         "over": 0.0, "bound": False, "curve": None})
     rank = {n: i for i, n in enumerate(order)}
     walk.sort(key=lambda s: rank[s["phase"]])
     return {"mix": dict(load["mix"]), "value": value, "loaded": load["loaded"],
@@ -2833,7 +2887,7 @@ def context(body, archived, tables):
             # than approximated.
             ("rig service life not modelled", _rig_life_modelled(archived)),
             ("power source %r" % shape["power"],
-             shape["power"] in ("solar", "rtg")),
+             shape["power"] in ("solar", "rtg", "fission")),
             # A fallback delta-v pair rather than a real geometry, which the
             # model emits when a row's orbital elements do not close.  There is
             # no transfer to write out, so there is nothing to derive.
@@ -2869,6 +2923,8 @@ def context(body, archived, tables):
                                                             "max_mining_fraction")):
         import dataclasses
         cfg = dataclasses.replace(cfg, max_mining_fraction=0.05)
+    cfg = searched_settings(archived, cfg, shape["power"])
+    fission = shape["power"] == "fission"
     benef = shape["beneficiated"]
     rows = set(ops["category"])
 
@@ -2904,8 +2960,8 @@ def context(body, archived, tables):
     # free power or none.  Without it a body at a = 806 AU (2025 NK497) got
     # 9e-5 W/kg, a two-billion-kilogram plant, and a refusal the run never
     # made.
-    w_bare = (val("Power system specific mass") / (a_au * a_au)
-              if 0.1 < a_au < 100.0 else val("Power system specific mass"))
+    w_1au = val("Power system specific mass", used=not fission)
+    w_bare = w_1au / (a_au * a_au) if 0.1 < a_au < 100.0 else w_1au
     rot_h = body.get("rotation_period_h")
     rot_h = (float(rot_h) if rot_h is not None and not pd.isna(rot_h)
              else cfg.default_rotation_period_h)
@@ -2932,7 +2988,11 @@ def context(body, archived, tables):
     # night-side penalty the run did not take.
     if not eclipse_on:
         dark_h = 0.0
-    w_plant, oversize = eclipse_derate(
+    if fission:
+        # calc 1.52.0: a reactor stands where the array and the plant did, at
+        # one specific mass, with no distance and no night in it.
+        w_bare = 1000.0 / float(cfg.reactor_kg_per_kw)
+    w_plant, oversize = (w_bare, 1.0) if fission else eclipse_derate(
         w_bare, dark_h,
         val("Eclipse / night-side dark fraction") if eclipse_on else 0.0,
         val("Energy storage usable specific energy"),
@@ -3138,8 +3198,10 @@ def context(body, archived, tables):
         # the night-side penalty.
         plant_w_per_kg=(val("RTG specific power") if shape["power"] == "rtg"
                         else w_plant),
-        plant_usd_per_w=val("RTG (radioisotope power)" if shape["power"] == "rtg"
-                            else "Power system (solar + battery)"),
+        plant_usd_per_w=(float(cfg.reactor_usd_per_w) if fission else
+                         val("RTG (radioisotope power)"
+                             if shape["power"] == "rtg"
+                             else "Power system (solar + battery)")),
         boiloff_pct=float(pro.get("boiloff_pct_per_day") or 0.0),
         # 🚨  THE PRICE THE RUN PAID, WHICH IS NOT ALWAYS THE PRICE ON
         # DISK.  Read off the row like every other term the run settled; see
@@ -3180,7 +3242,7 @@ def context(body, archived, tables):
         # figures the night-side oversize is computed against.  All four are
         # Module 3 rows the page consumed silently: an oversize factor with
         # none of its inputs beside it is a number asking to be trusted.
-        w_1au=val("Power system specific mass"),
+        w_1au=val("Power system specific mass", used=not fission),
         # 🚨  BOTH RATES ON EVERY ROW, NOT JUST THE ONE THIS MISSION FLEW.
         # `plant_w_per_kg` above is whichever source won, so the page could
         # say what this plant manages and not why the model chose it.  The
@@ -3279,6 +3341,26 @@ def context(body, archived, tables):
         rate_kg_yr=rig_kg(archived, cfg)
         * cfg.mining_rate_kg_per_day_per_kg_rig * 365.25,
     )
+
+
+def searched_settings(archived, cfg, power):
+    """`cfg` as this row's mission flew it.
+
+    calc 1.52.0 searches the burn time the electric stage is sized for and
+    writes it as `ep_burn_limit_yr`.  A reactor's mass has a part that does not
+    scale with its power, and it flies with the return vehicle.
+    """
+    change = {}
+    burn = archived.get("ep_burn_limit_yr")
+    if burn is not None and not pd.isna(burn):
+        change["ep_target_thrust_yr"] = float(burn)
+    if power == "fission":
+        change["return_vehicle_dry_kg"] = (cfg.return_vehicle_dry_kg
+                                           + float(cfg.reactor_fixed_kg))
+    if not change:
+        return cfg
+    import dataclasses
+    return dataclasses.replace(cfg, **change)
 
 
 def rig_kg(archived, cfg):
@@ -5364,7 +5446,8 @@ def cost(C, M, n_missions, per_ship, fleet=None):
         # thruster still flies panels.  Both rates are only rates for a page
         # that has an electric stage to show them on; see `val`.
         "ep": (M["ep"]["power"]
-               * val("Power system (solar + battery)", used=has_ep)
+               * (C["plant_usd_per_w"] if C["power_source"] == "fission" else
+                  val("Power system (solar + battery)", used=has_ep))
                + M["ep"]["power"] / 1000.0
                * val("Electric propulsion system recurring cost",
                      used=has_ep)) * lc,
@@ -5737,6 +5820,16 @@ def concentration_sweep(C, B, DV):
             priced.append(("narrow", ratio, at(ratio)))
             how.append(dict(kind="narrow", centre=near, other=other,
                             turn=turn))
+    # calc 1.52.0 `search_load`: smaller loads at other ratios, tried from the
+    # best mission above.  The row says which one it settled on, and this prices
+    # it: whether it beats every rung above is this page's to find.
+    if C["load_limit"] is not None:
+        limit, ratio = C["load_limit"]
+        if ratio is None:           # a raw load has no ratio, and any does
+            ratio = priced[0][1]
+        priced.append(("load", ratio, priced_candidate(
+            C, B, DV, ratio, mass_and_clock(C, B, DV, ratio, limit))))
+        how.append(dict(kind="load", limit=limit))
     if not any(p[2] for p in priced):
         why = REFUSAL[-1] if REFUSAL else "the cascade refused without saying why"
         hauled = float(B["mineable"])
@@ -6156,6 +6249,14 @@ def build(archived, label, body=None, run_beneficiated=None):
     # the row's calc stamp says whether its run had it; `ep_thrust_yr`, which
     # was the target to the digit before, holds the config to a newer row.
     C["rig_searched"] = archived is not None and "mining_rig_kg" in archived
+    # The burn time and the load were searched beside it, each with a column.
+    C["burn_searched"] = archived is not None and "ep_burn_limit_yr" in archived
+    C["load_searched"] = archived is not None and "load_limit_kg" in archived
+    C["load_limit"] = None
+    if C["load_searched"] and not pd.isna(archived["load_limit_kg"]):
+        ratio = archived["load_limit_ratio"]
+        C["load_limit"] = (float(archived["load_limit_kg"]),
+                           None if pd.isna(ratio) else float(ratio))
     C["ep_flown"] = (run_calc_at_least(archived, (1, 52, 0))
                      and bool(getattr(C["cfg"], "size_ep_on_flown_load",
                                       False)))
@@ -6331,6 +6432,9 @@ def describe_terms(terms):
                                   ("insurance", terms["insurance"])) if live]
     if terms["surplus_frac"] > 0:
         on.append("surplus at %.0f%%" % (terms["surplus_frac"] * 100.0))
+    elif terms["surplus_frac"] < 0:
+        on.append("surplus sold down a demand curve of elasticity %g"
+                  % -terms["surplus_frac"])
     return ", ".join(on) if on else "none (physics only)"
 
 
