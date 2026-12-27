@@ -11,8 +11,11 @@
   settled doubles its step.
 - **Reads the mining rig off the row** (`mining_rig_kg`), where the run searched
   its size. A row without that column has the config's one size, as before.
+- **A load just past its market's ceiling is worked out to more figures.** The page
+  took the small difference of two large rounded numbers, and `--sweep` failed on two
+  such missions at geo and leo.
 - An older row's page is the same but for the tables of settings and of names,
-  which gain the two switches and one constant.
+  which gain the two switches and one constant, and those extra figures.
 
 ## v0.3.0 (2026-12-26)
 

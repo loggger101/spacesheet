@@ -6809,12 +6809,20 @@ def part_market(S, out):
                 # The mass past the ceiling is the hold less the allowance,
                 # shown as such: on a run that abandoned the surplus it was a
                 # bare number, the one cell of this table with no working.
-                over_kg = P(step["over"])
+                over_kg, hold_txt = P(step["over"]), P(step["hold"])
                 if step["over"] > 0 and allowance not in (None, float("inf")):
-                    over_kg = S.claim("%s - %s" % (P(step["hold"]),
-                                                   P(allowance)),
+                    # A load a little past its ceiling is the small difference
+                    # of two large numbers: each is written with as many more
+                    # figures as the subtraction loses.
+                    lost = math.log10(step["hold"] / step["over"])
+                    figures = min(17, 12 + (int(lost) if lost >= 2.0 else 0))
+                    hold_txt = D.prec(step["hold"], figures)
+                    over_kg = S.claim("%s - %s" % (hold_txt,
+                                                   D.prec(allowance, figures)),
                                       step["over"],
                                       "%s past its ceiling" % step["phase"])
+                    if " - " not in allow_txt:
+                        allow_txt = D.prec(allowance, figures)
                 # A phase that sold past its ceiling is worth two tiers, and
                 # the cell says so: it was a bare sum, untraced, on 2014 YN.
                 value_cell = "$" + P(full_value + over_value)
@@ -6824,7 +6832,7 @@ def part_market(S, out):
                                 full_value + over_value,
                                 "%s value" % step["phase"]), value_cell)
                 rows.append([D.esc(step["phase"]), "$" + P(step["price"]),
-                             P(step["hold"]), allow_txt,
+                             hold_txt, allow_txt,
                              P(step["full"]), full_work,
                              over_kg, over_work, value_cell])
             S.block(D.table(["phase", "$/kg", "in the hold (kg)",
