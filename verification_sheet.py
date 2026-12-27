@@ -6853,6 +6853,14 @@ def part_searches(S, out):
                    "; past purity the grid is r_lo x step_past ^ i, refined "
                    "the same way around its own best rung"
                    if sweep.get("past_step") is not None else ""))
+        if C["narrowing"]:
+            S.put("r_rounds", "rounds", "rounds that narrow in on the best "
+                  "ratio", C["narrowing"], "-",
+                  cite_config("concentration_narrowing_rounds"))
+            S.prose("From those rungs the search narrows in (calc 1.51.0).  "
+                    "Each round prices the geometric middle between the best "
+                    "ratio so far and the nearest one already priced on "
+                    "either side of it, closed or not.")
         # Two tables, because the working in with the mission's ten columns
         # ran past the paper's edge.
         rows, ratios = [], []
@@ -6865,11 +6873,16 @@ def part_searches(S, out):
             elif how["kind"] == "past":
                 work = "%s * %s ^ %d" % (exact(how["lo"]), exact(how["step"]),
                                          how["i"])
+            elif how["kind"] == "narrow":
+                work = "sqrt(%s * %s)" % (exact(how["other"]),
+                                          exact(how["centre"]))
             else:
                 work = "%s %s %s ^ 0.5" % (exact(how["centre"]), how["op"],
                                            exact(how["step"]))
             ratios.append([kind, S.claim(work, ratio, "the %s rung's ratio"
-                                         % kind, ["r_max"]), P(ratio)])
+                                         % kind, ["r_rounds"
+                                                  if how["kind"] == "narrow"
+                                                  else "r_max"]), P(ratio)])
             if won is None:
                 # A rung where no mission closes: `concentration_sweep`
                 # keeps it and the winner skips it, and indexing it here
@@ -6918,12 +6931,26 @@ def part_searches(S, out):
                % ("AT the cap: raising F_max could still improve this "
                   "answer" if max(fleets) >= C["cfg"].max_fleet_ships
                   else "under the cap", P(C["cfg"].max_fleet_ships)))
-        S.step("W_top", "W_top", "the most campaigns per ship the ladder "
-               "tried", "the largest W from 1 to trips the body can feed"
-               if max(ws) != M["trips"] else
-               "max(1, trips): every W from 1 to it is priced",
-               "max(1, %s)" % P(float(max(ws))), float(max(ws)),
-               "-", ["trips"])
+        if max(ws) == max(1, M["trips"]):
+            S.step("W_top", "W_top", "the most campaigns per ship the ladder "
+                   "tried", "max(1, trips): every W from 1 to it is priced",
+                   "max(1, %s)" % P(float(max(ws))), float(max(ws)),
+                   "-", ["trips"])
+        else:
+            # The body cannot feed `trips` missions, so the body budget
+            # (`body_budget_steps` below) drops the top of W even for one ship.
+            isru = C["isru"]
+            S.step("W_top", "W_top", "the most campaigns per ship the ladder "
+                   "tried", "max(1, min(trips, floor(m / (feed + f_ISRU)))): "
+                   "one ship, and what the body can feed" if isru else
+                   "max(1, min(trips, floor(m / feed))): one ship, and what "
+                   "the body can feed",
+                   "max(1, min(%s, floor(%s / %s)))"
+                   % (P(float(M["trips"])), P(M["body_kg"]),
+                      "(%s + %s)" % (P(M["feed"]), P(M["isru_feed"]))
+                      if isru else P(M["feed"])),
+                   float(max(ws)), "-",
+                   ["trips", "m", "feed"] + (["f_isru_set"] if isru else []))
     else:
         S.prose("The programme search was OFF on this run "
                 "(<i>optimise_programme_scale</i>, read off the row), so the "
@@ -6946,7 +6973,10 @@ def part_searches(S, out):
             rerun=rerun_ladder())
     if L["refine"]:
         S.prose("One refinement pass runs around the coarse winner at its "
-                "own W, which is what makes the search non-exhaustive.")
+                "own W, which is what makes the search non-exhaustive.%s"
+                % ("  It prices every fleet size between the rungs on either "
+                   "side of that winner (calc 1.51.0)."
+                   if C["every_fleet"] else ""))
         rows = []
         for r in L["refine"]:
             obj = S.claim("%s / %s" % (P(r["cost"]["total"]),
@@ -6989,8 +7019,9 @@ def fleet_table(S, C, L, fleets):
 
     calc's `fleet_search_ladder` is a geometric grid rounded to whole ships
     (or every fleet, when there are no more of them than rungs), and
-    `fleet_refinement` adds the winner's neighbours and the two geometric
-    midpoints beside it.  The page listed the fleets and derived none.
+    `fleet_refinement` adds every size between the rungs on either side of the
+    winner (before calc 1.51.0, its two neighbours and the two geometric
+    midpoints).  The page listed the fleets and derived none.
     """
     cfg = C["cfg"]
     steps = max(2, int(cfg.programme_search_steps))
@@ -7023,7 +7054,11 @@ def fleet_table(S, C, L, fleets):
         prev = max((f for f in ladder if f < best), default=None)
         after = min((f for f in ladder if f > best), default=None)
         made = {best - 1: "%d - 1" % best, best + 1: "%d + 1" % best}
-        for g in (prev, after):
+        if C["every_fleet"]:
+            low = best if prev is None else prev
+            made = {f: "%d + %d" % (low, f - low)
+                    for f in range(low + 1, best if after is None else after)}
+        for g in () if C["every_fleet"] else (prev, after):
             if g is not None:
                 made.setdefault(int(round(math.sqrt(g * best))),
                                 "round(sqrt(%d * %d))" % (min(g, best),

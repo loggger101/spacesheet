@@ -659,6 +659,8 @@ def terms_in_force(row, cfg):
       max_fleet_ships             programme_options_priced
       programme_search_steps      programme_options_priced
       concentration_search_steps  concentration_ratio
+      concentration_narrowing_rounds  concentration_ratio
+      refine_every_fleet_size     programme_options_priced
       demand_elasticity           saturation_multiplier
       surplus_price_fraction      surplus_payload_kg, market_clearing_fraction
       model_rig_trip_limit        rig_terminal_value_usd   <- see below
@@ -943,6 +945,15 @@ def dials_in_force(C):
                                   "%s: the flag dates from calc 1.50.0, and "
                                   "from it this process's config is read"
                                   % terms["stamp"]),
+        "refine_every_fleet_size": (C["every_fleet"], "the row's calc stamp, "
+                                    "%s: the flag dates from calc 1.51.0, and "
+                                    "from it this process's config is read, "
+                                    "which <i>programme_options_priced</i> "
+                                    "holds to the run" % terms["stamp"]),
+        "concentration_narrowing_rounds": (
+            C["narrowing"], "the row's calc stamp, %s: the rounds date from "
+            "calc 1.51.0, and from it this process's config is read, which "
+            "<i>concentration_ratio</i> holds to the run" % terms["stamp"]),
         "scale_tps_with_entry_speed": (C["tps_scaled"], "on only where the "
                                        "row carries <i>tps_frac</i> (calc "
                                        "1.47.0 and later) and the config "
@@ -5312,7 +5323,11 @@ def programme_ladder(C, M):
     refine = []
     if len(programmes) > 1:
         n_floor = max(1, int(cfg.nre_amortization_missions))
-        for fleet in master._fleet_refinement_cached(best["f"], fleets):
+        # calc 1.51.0 `refine_every_fleet_size`: a model from before it has
+        # neither the setting nor the argument.
+        every = ((C["every_fleet"],) if hasattr(cfg, "refine_every_fleet_size")
+                 else ())
+        for fleet in master._fleet_refinement_cached(best["f"], fleets, *every):
             if C["gr"]["model_body_resource_budget"] and not (
                     n_floor <= fleet * best["w"] <= max_n):
                 continue
@@ -5399,6 +5414,21 @@ def priced_candidate(C, B, DV, ratio, M, resize=True):
                 for p in tried]
     M["_priced"] = best
     return best
+
+
+def narrowing_ratios(tried, near):
+    """[(ratio, neighbour)]: one round of calc 1.51.0's narrowing.
+
+    The geometric middle between `near`, the best ratio that closed, and the
+    nearest ratio already priced on either side of it, closed or refused.  One
+    already priced is not priced again.
+    """
+    seen = sorted(set(tried))
+    i = seen.index(near)
+    beside = seen[max(0, i - 1):i] + seen[i + 1:i + 2]
+    return [(r, other) for r, other in
+            ((math.sqrt(other * near), other) for other in beside)
+            if r not in seen]
 
 
 def concentration_sweep(C, B, DV):
@@ -5503,6 +5533,20 @@ def concentration_sweep(C, B, DV):
                         priced.append(("past refine", ratio, at(ratio)))
                         how.append(dict(kind="refine", centre=centre, op=op,
                                         step=past_step))
+    # calc 1.51.0 `concentration_narrowing_rounds`: from all of those, rounds
+    # that narrow in on the best of them.  The model has priced no concentrated
+    # ratio but the ones past purity where `r_max` is 1.
+    for turn in range(1, C["narrowing"] + 1):
+        rungs = [p for p in priced if r_max > 1.0 or p[0].startswith("past")
+                 or p[0] == "narrow"]
+        closed = [p for p in rungs if p[2]]
+        if not closed:
+            break
+        near = min(closed, key=lambda p: p[2]["ladder"]["best"]["obj"])[1]
+        for ratio, other in narrowing_ratios([p[1] for p in rungs], near):
+            priced.append(("narrow", ratio, at(ratio)))
+            how.append(dict(kind="narrow", centre=near, other=other,
+                            turn=turn))
     if not any(p[2] for p in priced):
         why = REFUSAL[-1] if REFUSAL else "the cascade refused without saying why"
         hauled = float(B["mineable"])
@@ -5911,6 +5955,13 @@ def build(archived, label, body=None, run_beneficiated=None):
         run_calc_at_least(archived, (1, 50, 0))
         and bool(getattr(C["cfg"], f, False))
         for f in ("search_ep_layout", "finish_settle_repairs"))
+    # calc 1.51.0: the two finer searches.  No column, so the row's calc stamp
+    # says whether its run had them; `programme_options_priced` and
+    # `concentration_ratio` hold the config to a newer row.
+    finer = run_calc_at_least(archived, (1, 51, 0))
+    C["every_fleet"] = finer and bool(C["cfg"].refine_every_fleet_size)
+    C["narrowing"] = (int(C["cfg"].concentration_narrowing_rounds)
+                      if finer else 0)
     C["liberation_whole"] = run_calc_at_least(archived, (1, 35, 0))
     C["carry_ep_home"] = (run_calc_at_least(archived, (1, 39, 0))
                           and bool(getattr(C["cfg"], "carry_ep_home", False)))

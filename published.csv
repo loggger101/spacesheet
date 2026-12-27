@@ -138,6 +138,7 @@ field:default_rotation_period_h,,near,Warner et al. 2009,the whole database,,,,"
 field:max_fleet_ships,,setting,,,,,,where the fleet search stops
 field:programme_search_steps,,setting,,,,,,how finely the fleet search samples
 field:concentration_search_steps,,setting,,,,,,how finely the ratio search samples
+field:concentration_narrowing_rounds,,setting,,,,,,how closely the ratio search ends on its best
 field:nre_amortization_missions,,setting,,,,,,the programme size when it is not searched
 field:max_dv_outbound_m_s,,setting,,,,,,a guard against mangled orbit data
 field:max_mission_duration_yr,,setting,,,,,,the longest mission the search will offer
