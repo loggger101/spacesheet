@@ -27,6 +27,23 @@
   share that goods from Earth land with. What it weighs is carried from departure, so
   the page works it out before the return vehicle, and prices it on its own. The row's
   `landing_stage_kg` column says whether its run had it.
+- **Derives fuel depots.** A ship filled by several launches is sized for all of them and
+  pays for those it needs, with a licence and a docking for each after the first
+  (`launches_per_ship`). A ship that flies again (`ships_built`, `reflown_share`): the
+  page lists which ship takes each launch, works out the fuel it needs from the depot and
+  what bringing it there costs, and shows what flying again saves. The price of that
+  freight is read back out of Stage 2's own prices, as the model reads it. Rigs that
+  follow one another (`rigs_in_a_row`) are one more table under the fleet's.
+- **Derives a mission from all of an asteroid** (`full_makeup`): every mineral that
+  `comp_makeup` names, the two pure ends of a mineral sold as the one good it is.
+- **Holds a price to what a base there would pay to make the thing itself**
+  (`local_supply_usd_per_kg`, Stage 2 from 1.26.0), which on the Moon and Mars is less
+  than the freight for most goods.
+- **The worked calculation shows the landing stage**, which only the verification page did.
+- Held to 192 missions of a second trial run with all of that on, twelve leading and
+  twelve ordinary ones at each of the eight destinations, 191 of them to the bit and one
+  to its last digits. Every one the pages were made for, 6 to 9 a destination, passes
+  their checks; 36 rows of calc 1.51.0 derive to the bit, as before.
 - Held to 168 missions of a trial run at the eight destinations, six of them on a
   reactor, all 96 quantities to the bit, and to 72 at the two surfaces with the
   landing stage.

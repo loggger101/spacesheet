@@ -2145,6 +2145,25 @@ def summed_dv_rows(names, dv):
     return rows if total == float(dv) else None
 
 
+def local_limit(S, C, base, short, pp, terrestrial):
+    """What a good is worth where it is used: `(formula, sum, dollars, extra tags)`.
+
+    Its terrestrial price and the freight it saves, and no more than a base there
+    would pay to make it (Stage 2 since 1.26.0), where the place can.
+    """
+    formula, worked = "p + u * P_L", "%s + %s * %s" % (
+        P(terrestrial), P(pp["utility"]), P(C["p_l"]))
+    worth = terrestrial + pp["utility"] * C["p_l"]
+    if pp["local"] is None or pp["route"] != "used in space":
+        return formula, worked, worth, []
+    key = "b_%s" % short
+    if key not in S.tag:
+        S.put(key, "b_%s" % base, "what a new base there pays to make %s" % base,
+              pp["local"], "$/kg", cite_mineral(C, base, "local_supply_usd_per_kg"))
+    return ("min(%s, b)" % formula, "min(%s, %s)" % (worked, P(pp["local"])),
+            min(worth, pp["local"]), [key])
+
+
 def phase_price_keys(S, C, only=None):
     """The registered price keys for the phases, in the table's own order.
 
@@ -2758,7 +2777,10 @@ def part_prices(S, out):
         S.prose("Used at the destination: <b>max(0, p + u P_L - c_ref)</b>, "
                 "floored at zero by Stage 2.  Shipped home: <b>max(0, p - "
                 "c_down)</b>.  Which one applies is Module 2's "
-                "<i>value_route</i> column.")
+                "<i>value_route</i> column.%s"
+                % ("  Where a base there could make it, nobody pays more than that "
+                   "costs, so p + u P_L is at most b."
+                   if any(p["local"] is not None for p in parts.values()) else ""))
     else:
         # 🚨  NO PER-DESTINATION COLUMNS, SO NO RULE TO STATE AND NO PRICE
         # REGISTERED.  A Stage 2 table for the Earth's surface carries only
@@ -2846,19 +2868,19 @@ def part_prices(S, out):
               + stage2_limits(C, "terrestrial_price_usd_per_kg", base))
         if pp["route"] == "used in space":
             refining_deduction(S, C, base, "c_%s" % short, pp["refining"])
+        worth, worth_num, worth_usd, base_keys = local_limit(
+            S, C, base, short, pp, terrestrial)
         if pp["route"] == "used in space" and refinery:
             # calc v1.25.0: the refinery is flown, so the phase sells at the
             # price BEFORE the deduction: the net price plus what it took off.
-            net = max(0.0, terrestrial + pp["utility"] * C["p_l"]
-                      - pp["refining"])
+            net = max(0.0, worth_usd - pp["refining"])
             S.step("Pn_%s" % short, "P_%s,net" % base,
                    "%s price after the refining deduction" % base,
-                   "max(0, p + u * P_L - c_ref)",
-                   "max(0, %s + %s * %s - %s)"
-                   % (P(terrestrial), P(pp["utility"]), P(C["p_l"]),
-                      P(pp["refining"])),
+                   "max(0, %s - c_ref)" % worth,
+                   "max(0, %s - %s)" % (worth_num, P(pp["refining"])),
                    pp["delivered"], "$/kg",
-                   ["t_%s" % short, "u_%s" % short, "P_L", "c_%s" % short],
+                   ["t_%s" % short, "u_%s" % short, "P_L", "c_%s" % short]
+                   + base_keys,
                    parsed_note(net, pp["delivered"]))
             if pp["delivered"] > 0.0:
                 gross = pp["delivered"] + pp["refining"]
@@ -2871,13 +2893,10 @@ def part_prices(S, out):
                 # Stage 2 writes a FLOORED row's price before the deduction
                 # as the gross itself, not the floor plus the deduction
                 # (`apply_delivery_destination`, spacevalue v1.12.1).
-                gross = terrestrial + pp["utility"] * C["p_l"]
+                gross = worth_usd
                 S.step(pkey, psym, "%s price, refinery flown" % base,
-                       "p + u * P_L",
-                       "%s + %s * %s" % (P(terrestrial), P(pp["utility"]),
-                                         P(C["p_l"])),
-                       pp["gross"], "$/kg",
-                       ["t_%s" % short, "u_%s" % short, "P_L"],
+                       worth, worth_num, pp["gross"], "$/kg",
+                       ["t_%s" % short, "u_%s" % short, "P_L"] + base_keys,
                        "the net price is floored at zero, so Stage 2 writes "
                        "the price before the deduction as the gross itself, "
                        "not the floor plus the deduction"
@@ -2885,12 +2904,11 @@ def part_prices(S, out):
                           if parsed_note(gross, pp["gross"]) else ""))
         elif pp["route"] == "used in space":
             S.step(pkey, psym, "%s delivered price" % base,
-                   "max(0, p + u * P_L - c_ref)",
-                   "max(0, %s + %s * %s - %s)"
-                   % (P(terrestrial), P(pp["utility"]), P(C["p_l"]),
-                      P(pp["refining"])),
+                   "max(0, %s - c_ref)" % worth,
+                   "max(0, %s - %s)" % (worth_num, P(pp["refining"])),
                    pp["delivered"], "$/kg",
-                   ["t_%s" % short, "u_%s" % short, "P_L", "c_%s" % short])
+                   ["t_%s" % short, "u_%s" % short, "P_L", "c_%s" % short]
+                   + base_keys)
         else:
             downleg_cost(S, C, base, pp["downleg"])
             S.step(pkey, psym, "%s delivered price, flown home" % base,
@@ -2976,10 +2994,11 @@ def part_prices(S, out):
             p_t = (float(pp["terrestrial"])
                    if math.isfinite(float(pp["terrestrial"])) else 0.0)
             if pp["route"] == "used in space":
-                net_work = S.claim("max(0, %s + %s * %s - %s)"
-                                   % (P(p_t), P(pp["utility"]), P(C["p_l"]),
-                                      P(pp["refining"])), pp["delivered"],
-                                   "%s net price" % element)
+                worth = "%s + %s * %s" % (P(p_t), P(pp["utility"]), P(C["p_l"]))
+                if pp["local"] is not None:
+                    worth = "min(%s, %s)" % (worth, P(pp["local"]))
+                net_work = S.claim("max(0, %s - %s)" % (worth, P(pp["refining"])),
+                                   pp["delivered"], "%s net price" % element)
                 cost_col = "c_ref " + P(pp["refining"])
             else:
                 net_work = S.claim("max(0, %s - %s)"
@@ -4171,12 +4190,21 @@ def part_ratios(S, out):
           + cite_table_row(C["pro"], "propellants.csv", pro_name, (),
                            column="storage_class")
           .replace("<b>Read from</b> ", ""))
-    cap = S.put("M_LEO", "M_LEO", "%s payload to LEO"
-                % str(C["veh"].raw("name")), C["leo_cap"], "kg",
+    slots = C["depot"]["slots"]
+    cap = S.put("M_LEO" if slots == 1 else "M_LEO1",
+                "M_LEO" if slots == 1 else "M_LEO,1", "%s payload to LEO"
+                % str(C["veh"].raw("name")), C["leo_cap"] / slots, "kg",
                 cite_table_row(C["veh"], "launch_vehicles.csv",
                                C["veh"].raw("name"),
                                ("operator", "status", "reference_year"),
                                column="payload_leo_kg"))
+    if slots > 1:
+        slots_input(S, C, out)
+        cap = S.step("M_LEO", "M_LEO", "what its launches bring to LEO together",
+                     "n_slot * M_LEO,1",
+                     "%s * %s" % (slots, P(C["leo_cap"] / slots)), C["leo_cap"],
+                     "kg", ["n_slot", "M_LEO1"],
+                     "the ship is filled in orbit by several launches (calc 1.52.0)")
     S.step("ve", "v_e", "exhaust velocity", "I_sp * g_0",
            "%s * %s" % (P(isp), P(W.G0)), C["ve"], "m/s", ["isp", "g0"])
     S.step("R_out", "R_out", "outbound mass ratio", "exp(dv_out / v_e)",
@@ -5071,11 +5099,15 @@ def repair_closed_form_steps(S, out, rep, n, last, met=False):
                    "Earth", "m_oprop,%d + m_rprop,%d" % (n, n),
                    "%s + %s" % (P(rep["m_oprop"]), P(rep["m_rprop"])),
                    rep["liquid"], "kg", ["m_oprop_1" + sx, "m_rprop_1" + sx])
+        slots = C["depot"]["slots"]
+        slots_input(S, C, out)
         S.step("room" + sx, "m_liq,max", "the propellant the fairing holds",
-               "V_fair * 1000 * rho_prop",
+               "V_fair * 1000 * rho_prop" + (" * n_slot" if slots > 1 else ""),
                "%s * 1000 * %s" % (P(C["fairing_m3"]),
-                                   P(float(C["pro"]["density_kg_per_L"]))),
-               rep["room"], "kg", ["V_fair", "rho_prop"])
+                                   P(float(C["pro"]["density_kg_per_L"])))
+               + (" * %d" % slots if slots > 1 else ""),
+               rep["room"], "kg",
+               ["V_fair", "rho_prop"] + (["n_slot"] if slots > 1 else []))
         f_key = solve_value("f_eff", "f", "the structure fraction",
                             rep["f_eff"], "-")
         kr = solve_value("k_ret", "k_ret", "the return tank factor",
@@ -5870,6 +5902,17 @@ def part_stack(S, out):
     cargo_volume(S, out)
 
 
+def slots_input(S, C, out):
+    """The launches the ship was sized for, once, or nothing where it is one."""
+    if C["depot"]["slots"] > 1 and "n_slot" not in S.tag:
+        S.put("n_slot", "n_slot", "launches the ship was sized for",
+              C["depot"]["slots"], "-",
+              "<b>Derived on this page</b>: the search tries 1, 2, 4 and so on up to "
+              "<i>max_launches_per_ship</i>, and this is the first of them that holds "
+              "the launches the run recorded at %s." % run_cell(out,
+                                                               "launches_per_ship"))
+
+
 def fairing_input(S, C):
     """The fairing's volume: the vehicle's own cell, or the model's default
     where that cell is blank."""
@@ -6458,6 +6501,13 @@ def stack_steps(S, out):
                              P(M["m_oprop"])),
            M["m_launch"], "kg", ["m_at", "m_tank_out", "m_oprop"],
            "against a vehicle capacity of %s kg" % P(C["leo_cap"]))
+    if C["depot"]["slots"] > 1:
+        one = C["leo_cap"] / C["depot"]["slots"]
+        S.step("n_launch", "n_launch", "launches that bring it up",
+               "ceil(m_launch / M_LEO,1 * (1 - 1e-9))",
+               "ceil(%s / %s * (1 - 1e-9))" % (exact(M["m_launch"]), P(one)),
+               out["P"]["cost"]["launches"], "-", ["m_launch", "M_LEO1"],
+               "the first brings the ship up, and the others the rest of its fuel")
 
     # calc v1.29.0: a stack the overshoot repair re-solved sits ON the
     # vehicle's capacity, and its "spare" is the rounding of that solve --
@@ -6814,6 +6864,13 @@ def part_market(S, out):
           + ref("searches") + " and "
           "bounded by the rig's trips; recorded at %s."
           % run_cell(out, "missions_per_ship"))
+    in_row = P_["g"]
+    if in_row > 1:
+        S.put("Gr", "G", "rigs that follow one another", in_row, "-",
+              "<b>Derived on this page</b>, by the ladder in "
+              + ref("searches") + ": when a rig is worn out the next one takes its "
+              "place, so N = F W G (calc 1.52.0); recorded at %s."
+              % run_cell(out, "rigs_in_a_row"))
     price = dict((name, p) for name, _f, p in C["phases"])
     mix = M["load"]["mix"]
 
@@ -6896,13 +6953,17 @@ def part_market(S, out):
             # W - 1 cadences after the first, the span the cost calendar
             # reports, and the market accumulates over that.
             S.step("window", "omega", "how long one delivery's market "
-                   "accumulates", "(T_miss + (W - 1) * T_cad) / N",
+                   "accumulates", "(T_miss + (%s - 1) * T_cad) / N"
+                   % ("W * G" if in_row > 1 else "W"),
                    "(%s + (%s - 1) * %s) / %s"
-                   % (P(M["duration"]), P(rev["waves"]), P(M["cadence"]),
-                      P(n)),
-                   rev["window"], "yr", ["T_miss", "N", "T_cad", "Wc"],
-                   "W waves of F deliveries each; the last wave sells "
-                   "W - 1 cadences after the first")
+                   % (P(M["duration"]),
+                      "%s * %s" % (P(w), P(in_row)) if in_row > 1
+                      else P(rev["waves"]), P(M["cadence"]), P(n)),
+                   rev["window"], "yr", ["T_miss", "N", "T_cad", "Wc"]
+                   + (["Gr"] if in_row > 1 else []),
+                   "%s waves of F deliveries each; the last wave sells "
+                   "%s - 1 cadences after the first"
+                   % (("W G",) * 2 if in_row > 1 else ("W",) * 2))
         else:
             S.step("window", "omega", "how long one delivery's market "
                    "accumulates", "(T_miss + (N - 1) * T_cad / F) / N",
@@ -7357,13 +7418,13 @@ def part_searches(S, out):
                "missions", ["N_fixed"])
     if out["terms"]["searched"] and C["gr"]["model_body_resource_budget"]:
         body_budget_steps(S, out)
-    grid = dict(((r["f"], r["w"]), r["obj"]) for r in L["coarse"])
-    rows = []
-    for f in fleets:
-        rows.append([str(f)] + [P(grid[(f, w)]) if (f, w) in grid else "-"
-                                for w in ws])
-    S.block(D.table(["fleet F"] + ["W = %d" % w for w in ws], rows, "wide"),
-            rerun=rerun_ladder())
+    ladder_grid(S, L["coarse"], fleets, ws)
+    if L["row_of"]:
+        launch_slots(S, C, M, L)
+        S.prose("The same grid with every rig followed by as many others as there "
+                "is time for, and rock (calc 1.52.0): G = floor(n_slots / W), so a "
+                "programme of F * W * G missions.")
+        ladder_grid(S, L["row_of"], fleets, ws)
     if L["refine"]:
         S.prose("One refinement pass runs around the coarse winner at its "
                 "own W, which is what makes the search non-exhaustive.%s"
@@ -7375,6 +7436,9 @@ def part_searches(S, out):
             obj = S.claim("%s / %s" % (P(r["cost"]["total"]),
                                        P(r["expected"])), r["obj"],
                           "refined objective at N = %d" % r["n"])
+            if out["P"]["g"] > 1:
+                S.claim("%d * %d * %d" % (r["f"], r["w"], r["g"]), float(r["n"]),
+                        "missions of a refined programme")
             rows.append([P(r["n"]), str(r["f"]), str(r["w"]),
                          P(r["cost"]["total"], 12), P(r["expected"], 12),
                          obj, P(r["obj"])])
@@ -7382,12 +7446,26 @@ def part_searches(S, out):
                          "expected revenue $", "objective worked out",
                          "cost / revenue"], rows, "wide"),
                 rerun=rerun_fleet())
-    S.prose("The table below holds W at the winner's own, so only the fleet "
+    if L["other_rows"]:
+        S.prose("And with the winner's fleet and campaigns, every other number of "
+                "rigs in a row.")
+        rows = []
+        for r in sorted(L["other_rows"] + [out["P"]], key=lambda r: r["g"]):
+            obj = S.claim("%s / %s" % (P(r["cost"]["total"]), P(r["expected"])),
+                          r["obj"], "objective at G = %d" % r["g"])
+            rows.append([str(r["g"]), P(r["n"]), P(r["cost"]["total"], 12),
+                         P(r["expected"], 12), obj, P(r["obj"])
+                         + (" <b>argmin</b>" if r is out["P"] else "")])
+        S.block(D.table(["rigs in a row G", "N", "total cost $", "expected revenue $",
+                         "objective worked out", "cost / revenue"], rows, "wide"),
+                rerun=rerun_fleet())
+    S.prose("The table below holds W%s at the winner's own, so only the fleet "
             "moves.  Cost falls all the way down it; what stops it is the "
-            "accumulation window.")
+            "accumulation window." % (" and G" if L["row_of"] else ""))
     rows = []
-    at_w = sorted((r for r in L["coarse"] + L["refine"]
-                   if r["w"] == out["P"]["w"]), key=lambda r: r["f"])
+    at_w = sorted((r for r in L["coarse"] + L["row_of"] + L["refine"]
+                   if (r["w"], r["g"]) == (out["P"]["w"], out["P"]["g"])),
+                  key=lambda r: r["f"])
     for r in at_w:
         mark = " <b>argmin</b>" if r["f"] == out["P"]["f"] else ""
         obj = S.claim("%s / %s" % (P(r["cost"]["total"]), P(r["expected"])),
@@ -7405,6 +7483,25 @@ def part_searches(S, out):
                      "expected revenue $", "objective worked out",
                      "cost / revenue"], rows, "wide"),
             rerun=rerun_fleet())
+
+
+def ladder_grid(S, programmes, fleets, ws):
+    """One grid of the programme ladder: the objective at every (F, W)."""
+    grid = dict(((r["f"], r["w"]), r["obj"]) for r in programmes)
+    rows = [[str(f)] + [P(grid[(f, w)]) if (f, w) in grid else "-" for w in ws]
+            for f in fleets]
+    S.block(D.table(["fleet F"] + ["W = %d" % w for w in ws], rows, "wide"),
+            rerun=rerun_ladder())
+
+
+def launch_slots(S, C, M, L):
+    """How many launches of one rig after another there is time for."""
+    S.put("Y_launch", "Y_launch", "years a programme may go on launching",
+          C["depot"]["launch_years"], "yr", cite_config("programme_launch_years"))
+    S.step("n_slots", "n_slots", "launches one after another in that time",
+           "1 + floor(Y_launch / T_cad)",
+           "1 + floor(%s / %s)" % (P(C["depot"]["launch_years"]), P(M["cadence"])),
+           float(L["slots"]), "-", ["Y_launch", "T_cad"])
 
 
 def fleet_table(S, C, L, fleets):
@@ -7443,7 +7540,7 @@ def fleet_table(S, C, L, fleets):
         raise AssertionError("the fleet ladder is %r, worked out as %r"
                              % (ladder, sorted(shown)))
     if L["refine"]:
-        best = min(L["coarse"], key=lambda r: r["obj"])["f"]
+        best = min(L["coarse"] + L["row_of"], key=lambda r: r["obj"])["f"]
         prev = max((f for f in ladder if f < best), default=None)
         after = min((f for f in ladder if f > best), default=None)
         made = {best - 1: "%d - 1" % best, best + 1: "%d + 1" % best}
@@ -7597,8 +7694,17 @@ def part_reliability(S, out):
                rel["p_succ"], "-", ["Rev"])
     else:
         val = C["val"]
-        S.put("p_launch", "p_launch", "launch vehicle reliability",
-              rel["p_launch"], "-", cite_ops(C, "Launch vehicle reliability"))
+        pieces = rel["pieces"]
+        S.put("p_launch" if pieces == 1 else "p_launch1",
+              "p_launch" if pieces == 1 else "p_launch,1",
+              "launch vehicle reliability", rel["one_launch"], "-",
+              cite_ops(C, "Launch vehicle reliability"))
+        if pieces > 1:
+            S.step("p_launch", "p_launch", "every piece of the ship arriving",
+                   "p_launch,1 ^ %d" % pieces,
+                   "%s ^ %d" % (P(rel["one_launch"]), pieces), rel["p_launch"], "-",
+                   ["p_launch1"], "the ship without its fuel takes %d launches; a "
+                   "tank of fuel that is lost is sent again" % pieces)
         S.put("MTBF", "MTBF", "spacecraft mean time between failures",
               rel["mtbf"], "yr",
               cite_ops(C, "Spacecraft mean time between failures"))
@@ -7663,20 +7769,35 @@ def part_cost(S, out):
                        ("list_price_usd", "payload_leo_kg", "reference_year"),
                        column="usd_per_kg_to_leo"))
     rep = K.get("repeat") or {"share": 0.0}
+    # calc 1.52.0: where a ship flies again, these three lines are first the ones of
+    # a new ship from Earth, and `refuelled_steps` takes the difference off.
+    reuse = K["reuse"] if K["reuse"] and K["reuse"]["taken"] else None
+    line = {"launch": lines["launch"], "oprop": lines["oprop"],
+            "capsule": lines["capsule"]}
+    first = {"launch": ("L_launch", "C_launch"), "oprop": ("L_oprop", "C_oprop"),
+             "capsule": ("L_capsule", "C_cap")}
+    if reuse:
+        line = {"launch": reuse["launch_before"], "oprop": reuse["oprop_before"],
+                "capsule": reuse["capsule_before"]}
+        first = {name: (key + "1", symbol + ",new")
+                 for name, (key, symbol) in first.items()}
     if rep["share"] > 0:
         # calc 1.45.0 (`model_repeat_manifest`): a rig stays where it digs,
         # so only each rig's first flight carries one.
         S.step("rep_share", "q_rep", "flights that carry no rig",
-               "1 - F / N", "1 - %s / %s" % (P(rep["first"]), P(P_["n"])),
-               rep["share"], "-", ["F", "N"],
-               "F rigs serve N flights; each rig's first flight carries it")
+               "1 - F G / N" if P_["g"] > 1 else "1 - F / N",
+               "1 - %s / %s" % ("%s * %s" % (P(P_["f"]), P(P_["g"]))
+                                if P_["g"] > 1 else P(rep["first"]), P(P_["n"])),
+               rep["share"], "-", ["F", "N"] + (["Gr"] if P_["g"] > 1 else []),
+               "%s rigs serve N flights; each rig's first flight carries it"
+               % ("F G" if P_["g"] > 1 else "F"))
         S.step("rep_frac", "x_rig", "the rig's share of the arriving mass",
                "m_rig / m_at",
                "%s / %s" % (P(C["rig_kg"]), P(M["m_at"])),
                rep["rig_frac"], "-", ["m_rig", "m_at"],
                "outbound fuel and tank are linear in what arrives, so this "
                "share of each carried the rig")
-        S.step("L_launch", "C_launch", "launch",
+        S.step(*first["launch"], "launch",
                "m_launch * c_veh - q_rep * (m_rig + x_rig * m_oprop "
                "+ x_rig * m_tank,out) * c_veh",
                "%s * %s - %s * (%s + %s * %s + %s * %s) * %s"
@@ -7685,16 +7806,16 @@ def part_cost(S, out):
                   P(rep["rig_frac"]), P(M["m_oprop"]),
                   P(rep["rig_frac"]), P(M["m_tank_out"]),
                   P(C["veh"].raw("usd_per_kg_to_leo"))),
-               lines["launch"], "$",
+               line["launch"], "$",
                ["m_launch", "c_veh", "rep_share", "rep_frac", "m_rig",
                 "m_oprop", "m_tank_out"],
                "the repeat flights launch without the rig, its fuel and "
                "its tank")
     else:
-        S.step("L_launch", "C_launch", "launch", "m_launch * c_veh",
+        S.step(*first["launch"], "launch", "m_launch * c_veh",
                "%s * %s" % (P(M["m_launch"]), P(C["veh"].raw(
                    "usd_per_kg_to_leo"))),
-               lines["launch"], "$", ["m_launch", "c_veh"])
+               line["launch"], "$", ["m_launch", "c_veh"])
     S.put("c_prop", "c_prop", "propellant price", C["prop_usd_per_kg"],
           "$/kg",
           ("<b>Derived on this page</b> from this run's own row, "
@@ -7712,19 +7833,19 @@ def part_cost(S, out):
                           ("price_basis", "live_price_source",
                            "reference_year"), column="cost_usd_per_kg")))
     if rep["share"] > 0:
-        S.step("L_oprop", "C_oprop", "outbound propellant",
+        S.step(*first["oprop"], "outbound propellant",
                "m_oprop * c_prop - q_rep * x_rig * m_oprop * c_prop",
                "%s * %s - %s * %s * %s * %s"
                % (P(M["m_oprop"]), P(C["prop_usd_per_kg"]), P(rep["share"]),
                   P(rep["rig_frac"]), P(M["m_oprop"]),
                   P(C["prop_usd_per_kg"])),
-               lines["oprop"], "$",
+               line["oprop"], "$",
                ["m_oprop", "c_prop", "rep_share", "rep_frac"])
     else:
-        S.step("L_oprop", "C_oprop", "outbound propellant",
+        S.step(*first["oprop"], "outbound propellant",
                "m_oprop * c_prop",
                "%s * %s" % (P(M["m_oprop"]), P(C["prop_usd_per_kg"])),
-               lines["oprop"], "$", ["m_oprop", "c_prop"])
+               line["oprop"], "$", ["m_oprop", "c_prop"])
     if C["isru"]:
         # Three ways `isru_processing_terms` settles the rate, three origins:
         # the config field, the retired $50 it names as a constant, or the
@@ -7910,8 +8031,8 @@ def part_cost(S, out):
                       P(W.landing_kg(C, M["m_pay"])), P(C["capsule_per_kg"]),
                       P(C["landing"]["usd"]), P(K["lc"])),
                    ["m_dry", "c_cap", "m_land", "c_land", "lc"])
-    S.step("L_capsule", "C_cap", "the vehicle that meets the cargo",
-           capsule[0], capsule[1], lines["capsule"], "$", capsule[2],
+    S.step(*first["capsule"], "the vehicle that meets the cargo",
+           capsule[0], capsule[1], line["capsule"], "$", capsule[2],
            "billed on the return vehicle ACTUALLY FLOWN, whose dry mass "
            "grows with the haul, not on the base article")
     if lines["tps"] > 0:
@@ -7980,6 +8101,7 @@ def part_cost(S, out):
                   P(K["lc"])),
                lines["tank"], "$",
                ["m_tank_ret", "m_tank_out", "c_tank", "lc"])
+    refuelled_steps(S, out)
     S.step("hardware", "C_hw", "hardware subtotal",
            "rig share + capsule + plant + EP + tank",
            "%s + %s + %s + %s + %s"
@@ -8016,12 +8138,27 @@ def part_cost(S, out):
            "%s / %s" % (P(C["val"]("Autonomous mining control & AI (NRE)",
                                    used=False)), P(P_["n"])),
            K["autonomy"], "$", ["nre_aut", "N"])
-    S.put("licensing", "C_lic", "launch licensing", K["licensing"], "$",
-          cite_ops(C, ops_row_read("FAA Part 450 licensing (launch only)",
-                                   "FAA Part 450 licensing compliance")))
-    S.put("handover", "C_end", "end-of-mission handover", K["handover"], "$",
-          cite_ops(C, ops_row_read("Depot berthing & handover operations",
-                                   "Sample recovery operations")))
+    many = K["launches"] > 1
+    S.put("licensing1" if many else "licensing", "C_lic,1" if many else "C_lic",
+          "launch licensing", C["licensing_usd"], "$",
+          # Earth's own row first: the launches after the first read the other
+          cite_ops(C, ops_row_read("FAA Part 450 licensing compliance",
+                                   "FAA Part 450 licensing (launch only)")))
+    if many:
+        # `out["terms"]` says nothing of it: every launch after the first is
+        # licensed and docks, whatever the first one's licence covers.
+        dock = C["val"]("Depot berthing & handover operations", used=False)
+        only = C["val"]("FAA Part 450 licensing (launch only)", used=False)
+        S.put("c_dock", "c_dock", "one docking in orbit", dock, "$",
+              cite_ops(C, "Depot berthing & handover operations"))
+        S.put("c_lic", "c_lic", "one more launch licence", only, "$",
+              cite_ops(C, "FAA Part 450 licensing (launch only)"))
+        S.step("licensing", "C_lic", "licences and dockings of every launch",
+               "C_lic,1 + (n_launch - 1) * (c_dock + c_lic)",
+               "%s + (%s - 1) * (%s + %s)"
+               % (P(C["licensing_usd"]), P(K["launches"]), P(dock), P(only)),
+               K["licensing"], "$", ["licensing1", "n_launch", "c_dock", "c_lic"])
+    handover_input(S, C, K)
 
     ins_keys = []
     if out["terms"]["insurance"]:
@@ -8168,6 +8305,217 @@ def part_cost(S, out):
            + (["cal_delta"] if K["delta"] != 0.0 else []))
 
 
+def handover_input(S, C, K):
+    """What meeting the cargo at the end costs, once on a page."""
+    if "handover" not in S.tag:
+        S.put("handover", "C_end", "end-of-mission handover", K["handover"], "$",
+              cite_ops(C, ops_row_read("Sample recovery operations",
+                                       "Depot berthing & handover operations")))
+
+
+def freight_keys(S, C):
+    """The three figures the freight is read back from, each put once on a page."""
+    good = C["depot"]["freight"]
+    name = good["name"]
+    short = name.replace(" ", "_").replace("-", "_")
+    keys = ["g_fr", "t_%s" % short, "u_%s" % short]
+    S.put("g_fr", "P_%s,gross" % name, "%s price before processing" % name,
+          good["gross"], "$/kg",
+          cite_mineral(C, name, "price_before_processing_usd_per_kg"))
+    if keys[1] not in S.tag:
+        S.put(keys[1], "p_%s" % name, "%s terrestrial quote" % name,
+              good["terrestrial"], "$/kg",
+              cite_mineral(C, name, "terrestrial_price_usd_per_kg"))
+    if keys[2] not in S.tag:
+        S.put(keys[2], "u_%s" % name, "%s in-space utility" % name,
+              good["utility"], "-", cite_mineral(C, name, "in_space_utility"))
+    return keys
+
+
+def refuelled_steps(S, out):
+    """The flights a ship that is already at the depot makes (calc 1.52.0).
+
+    `cost` in worked_calculation, step for step: how long a flight keeps the ship,
+    which launches of the row it can take, what each of those costs against a new
+    ship from Earth, and the three lines that change.  Where flying again would save
+    nothing, the page says so and shows the sum that says it.
+    """
+    C, M, P_ = out["C"], out["M"], out["P"]
+    K, rel, depot = P_["cost"], P_["rel"], C["depot"]
+    reuse = K["reuse"]
+    if reuse is None:
+        return
+    S.prose("<b>Ships that fly again.</b>  A ship that has handed over its cargo is "
+            "still at the depot.  It is refitted, takes on fuel sent there, and goes "
+            "out again.  Everything it takes along comes from Earth at what goods "
+            "from Earth cost there.")
+    S.put("L_ship", "L_ship", "years a ship lasts", depot["life"], "yr",
+          cite_config("ship_life_yr"))
+    S.put("T_turn", "T_turn", "years between two of its flights",
+          depot["turnaround"], "yr", cite_config("ship_turnaround_yr"))
+    S.step("T_away", "T_away", "years one flight keeps it", "T_miss + T_turn",
+           "%s + %s" % (P(M["duration"]), P(depot["turnaround"])), reuse["away"],
+           "yr", ["T_miss", "T_turn"])
+    S.step("n_fly", "n_fly", "flights it makes in its life",
+           "floor(L_ship / T_away)",
+           "floor(%s / %s)" % (P(depot["life"]), P(reuse["away"])),
+           float(reuse["trips"]), "-", ["L_ship", "T_away"])
+    S.step("n_away", "n_away", "launches until it is back",
+           "max(1, ceil(T_away / T_cad))",
+           "max(1, ceil(%s / %s))" % (P(reuse["away"]), P(M["cadence"])),
+           float(reuse["slots_away"]), "-", ["T_away", "T_cad"])
+    freight = depot["freight"]
+    S.step("c_fr", "c_fr", "what a kilogram from Earth costs at the depot",
+           "(price - p) / u, of %s" % D.esc(freight["name"]),
+           "(%s - %s) / %s" % (P(freight["gross"]), P(freight["terrestrial"]),
+                               P(freight["utility"])), freight["usd"], "$/kg",
+           freight_keys(S, C),
+           "read back out of the good that uses the most of it, as the model does")
+    R = M["R"]
+    S.step("m_sent", "m_sent", "what is sent to the depot for a flight",
+           "m_at - m_rig - m_dry", "%s - %s - %s"
+           % (P(M["m_at"]), P(C["rig_kg"]), P(M["m_dry"])), reuse["sent"], "kg",
+           ["m_at", "m_rig", "m_dry"],
+           "the ship is there, and the rig is at the asteroid")
+    S.step("m_flies", "m_flies", "what leaves the depot", "m_sent + m_dry",
+           "%s + %s" % (P(reuse["sent"]), P(M["m_dry"])), reuse["flies"], "kg",
+           ["m_sent", "m_dry"])
+    S.step("m_again", "m_again", "fuel for the way out from the depot",
+           "m_flies * (k_ret * (R_ret - 1))", "%s * (%s * (%s - 1))"
+           % (P(reuse["flies"]), P(R["k_ret"]), P(R["R_ret"])), reuse["fuel"], "kg",
+           ["m_flies", "k_ret", "R_ret"],
+           "the way home backwards; no more than the first way out's %s kg"
+           % P(M["m_oprop"]))
+    S.step("tau_out", "tau_out", "tank on a kilogram of outbound fuel",
+           "m_tank,out / m_oprop", "%s / %s" % (P(M["m_tank_out"]), P(M["m_oprop"])),
+           reuse["tank_frac"], "-", ["m_tank_out", "m_oprop"])
+    handover_input(S, C, K)
+    S.step("C_again", "C_again", "sending and docking it",
+           "(m_sent + m_again + m_again * tau_out) * c_fr + C_end",
+           "(%s + %s + %s * %s) * %s + %s"
+           % (P(reuse["sent"]), P(reuse["fuel"]), P(reuse["fuel"]),
+              P(reuse["tank_frac"]), P(freight["usd"]), P(reuse["handover"])),
+           reuse["flight_usd"], "$", ["m_sent", "m_again", "tau_out", "c_fr", "handover"])
+    with_rigs = reuse["with_rig"] > 0.0
+    if with_rigs:
+        S.step("m_rigfuel", "m_rigfuel", "fuel that carries a new rig",
+               "m_rig * (m_again / m_flies)", "%s * (%s / %s)"
+               % (P(C["rig_kg"]), P(reuse["fuel"]), P(reuse["flies"])),
+               reuse["rig_fuel"], "kg", ["m_rig", "m_again", "m_flies"])
+        S.step("C_rigup", "C_rigup", "sending a new rig to the depot",
+               "(m_rig + m_rigfuel + m_rigfuel * tau_out) * c_fr",
+               "(%s + %s + %s * %s) * %s"
+               % (P(C["rig_kg"]), P(reuse["rig_fuel"]), P(reuse["rig_fuel"]),
+                  P(reuse["tank_frac"]), P(freight["usd"])), reuse["rig_usd"], "$",
+               ["m_rig", "m_rigfuel", "tau_out", "c_fr"])
+    S.prose("One launch a cadence.  The ship that has been back longest takes the "
+            "next one, and a new one is built where none is back%s."
+            % ("" if reuse["rigs_too"] else ", or where a new rig is due: a ship that "
+               "is back has no room for its fuel"))
+    S.block(D.table(["launch", "ship", "its flight", "brings a new rig"],
+                    [[str(r["launch"]), str(r["ship"]), str(r["flight"]),
+                      "yes" if r["rig"] else "no"] for r in reuse["log"]]),
+            key="T_ships")
+    row, built = K["in_a_row"], reuse["would_build"]
+    back = "" if rel["off"] else " * p_launch * p_cruise"
+    back_num = "" if rel["off"] else " * (%s * %s)" % (P(rel["p_launch"]),
+                                                       P(rel["p_cruise"]))
+    back_keys = [] if rel["off"] else ["p_launch", "p_cruise"]
+    S.step("q_again", "q_again", "flights by a ship that flew before",
+           "(launches - ships) / launches" + back,
+           "(%d - %d) / %d" % (row, built, row) + back_num, reuse["would_again"], "-",
+           ["T_ships"] + back_keys)
+    if with_rigs:
+        S.step("q_rig", "q_rig", "of all flights, those that also bring a rig",
+               "rigs so brought / launches" + back,
+               "%d / %d" % (reuse["rigs"], row) + back_num, reuse["with_rig"], "-",
+               ["T_ships"] + back_keys)
+    c_veh, c_prop = C["veh"].raw("usd_per_kg_to_leo"), C["prop_usd_per_kg"]
+    rep = K["repeat"]
+    # The rig and what carries it, which the repeat flights already leave at home.
+    S.step("C_rig_l", "C_rig,l", "launching a rig from Earth",
+           "(m_rig + x_rig * m_oprop + x_rig * m_tank,out) * c_veh",
+           "(%s + %s * %s + %s * %s) * %s"
+           % (P(C["rig_kg"]), P(rep["rig_frac"]), P(M["m_oprop"]), P(rep["rig_frac"]),
+              P(M["m_tank_out"]), P(c_veh)), rep["launch_usd"], "$",
+           ["m_rig", "rep_frac", "m_oprop", "m_tank_out", "c_veh"])
+    S.step("C_rig_f", "C_rig,f", "its outbound fuel", "x_rig * m_oprop * c_prop",
+           "%s * %s * %s" % (P(rep["rig_frac"]), P(M["m_oprop"]), P(c_prop)),
+           rep["oprop_usd"], "$", ["rep_frac", "m_oprop", "c_prop"])
+    S.step("less_launch", "S_launch", "launch saved",
+           "q_again * (m_launch * c_veh - C_rig,l - C_again)"
+           + (" + q_rig * (C_rig,l - C_rigup)" if with_rigs else ""),
+           "%s * (%s * %s - %s - %s)"
+           % (P(reuse["would_again"]), P(M["m_launch"]), P(c_veh),
+              P(rep["launch_usd"]), P(reuse["flight_usd"]))
+           + (" + %s * (%s - %s)" % (P(reuse["with_rig"]), P(rep["launch_usd"]),
+                                     P(reuse["rig_usd"])) if with_rigs else ""),
+           reuse["launch_less"], "$",
+           ["q_again", "m_launch", "c_veh", "C_rig_l", "C_again"]
+           + (["q_rig", "C_rigup"] if with_rigs else []))
+    def full(value):
+        """Every figure of it."""
+        return D.prec(value, 17)
+
+    S.step("less_fuel", "S_fuel", "outbound fuel saved",
+           "q_again * (m_oprop * c_prop - C_rig,f - m_again * c_prop)"
+           + (" + q_rig * (C_rig,f - m_rigfuel * c_prop)" if with_rigs else ""),
+           "%s * (%s * %s - %s - %s * %s)"
+           # full figures: at a low orbit the two loads of fuel almost cancel
+           % (P(reuse["would_again"]), full(M["m_oprop"]), P(c_prop),
+              full(rep["oprop_usd"]), full(reuse["fuel"]), P(c_prop))
+           + (" + %s * (%s - %s * %s)"
+              % (P(reuse["with_rig"]), full(rep["oprop_usd"]), full(reuse["rig_fuel"]),
+                 P(c_prop)) if with_rigs else ""),
+           reuse["fuel_less"], "$",
+           ["q_again", "m_oprop", "c_prop", "C_rig_f", "m_again"]
+           + (["q_rig", "m_rigfuel"] if with_rigs else []))
+    S.put("q_refit", "q_refit", "refitting a ship, as a share of a new one", depot["refit"],
+          "-", cite_config("ship_refit_fraction"))
+    ship_key = "L_capsule1" if reuse["taken"] else "L_capsule"
+    lc_ships, lc_key = P(K["lc"]), "lc"
+    if out["terms"]["learning"]:
+        # The curve runs over the ships built, and not over the missions flown.
+        expo = math.log(C["cfg"].learning_curve_rate, 2)
+        S.step("n_ships", "n_ships", "ships the programme builds",
+               "floor(N * ships / launches)",
+               "floor(%d * %d / %d)" % (P_["n"], built, row), float(reuse["ships"]),
+               "-", ["N", "T_ships"])
+        S.step("lc_ship", "LC_ship", "learning-curve factor over those ships",
+               "mean over k = 1 .. n_ships of k ^ beta_LC",
+               "(%s) / %d" % (" + ".join("%d ^ %s" % (k, exact(expo)) for k in
+                                         range(1, reuse["ships"] + 1)),
+                              reuse["ships"]), reuse["lc"], "-", ["lc_exp", "n_ships"])
+        lc_ships, lc_key = P(reuse["lc"]), "lc_ship"
+    S.step("C_ships", "C_ships", "the ships, built and refitted",
+           "C_ship / LC * %s * (1 - q_again * (1 - q_refit))"
+           % ("LC_ship" if lc_key == "lc_ship" else "LC"),
+           "%s / %s * %s * (1 - %s * (1 - %s))"
+           % (P(reuse["capsule_before"]), P(K["lc"]), lc_ships,
+              P(reuse["would_again"]), P(depot["refit"])), reuse["ships_usd"], "$",
+           [ship_key, "lc"] + (["lc_ship"] if lc_key == "lc_ship" else [])
+           + ["q_again", "q_refit"])
+    S.step("saved", "saved", "what flying again saves",
+           "C_ship - C_ships + S_launch + S_fuel",
+           "%s - %s + %s + %s" % (P(reuse["capsule_before"]), P(reuse["ships_usd"]),
+                                  P(reuse["launch_less"]), P(reuse["fuel_less"])),
+           reuse["saved"], "$", [ship_key, "C_ships", "less_launch", "less_fuel"],
+           "" if reuse["taken"] else "not above zero, so every flight is a new ship's")
+    if not reuse["taken"]:
+        return
+    lines = K["lines"]
+    S.step("L_launch", "C_launch", "launch, flights by the same ship counted",
+           "C_launch,new - S_launch", "%s - %s" % (P(reuse["launch_before"]),
+                                                   P(reuse["launch_less"])),
+           lines["launch"], "$", ["L_launch1", "less_launch"])
+    S.step("L_oprop", "C_oprop", "outbound propellant, the same",
+           "C_oprop,new - S_fuel", "%s - %s" % (P(reuse["oprop_before"]),
+                                                P(reuse["fuel_less"])),
+           lines["oprop"], "$", ["L_oprop1", "less_fuel"])
+    S.step("L_capsule", "C_cap", "the ships, the same", "C_ships",
+           P(reuse["ships_usd"]), lines["capsule"], "$", ["C_ships"])
+
+
 # ---------------------------------------------------------- 15. the answer
 def part_answer(S, out):
     """The objective, and the two figures that are not it."""
@@ -8213,7 +8561,7 @@ def part_answer(S, out):
 # half a page is this repo's most-catalogued failure.
 _ALLOWED = {"exp": math.exp, "sqrt": math.sqrt, "log": math.log,
             "pi": math.pi, "cos": math.cos, "sin": math.sin,
-            "radians": math.radians, "floor": math.floor,
+            "radians": math.radians, "floor": math.floor, "ceil": math.ceil,
             "min": min, "max": max, "abs": abs, "round": round}
 
 _WORD = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
@@ -9215,8 +9563,9 @@ def part_checks(S, out):
              + (K["lines"]["rprop"] if C["isru"] else 0.0) + K["handover"]),
           ["contingency", "zeta"])
     ident("the programme is a rectangle",
-          "N", float(P_["n"]), "F * W", float(P_["f"] * P_["w"]),
-          ["N", "F", "Wc"])
+          "N", float(P_["n"]), "F * W" + (" * G" if P_["g"] > 1 else ""),
+          float(P_["f"] * P_["w"] * P_["g"]),
+          ["N", "F", "Wc"] + (["Gr"] if P_["g"] > 1 else []))
     ident("the objective",
           "obj", P_["obj"], "C_tot / E[Rev]", K["total"] / P_["expected"],
           ["obj", "C_tot", "E_Rev"])
