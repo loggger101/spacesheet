@@ -1737,6 +1737,12 @@ def recorded_inputs(archived):
     return RUN_INPUTS.get(attrs.get("source"))
 
 
+def priced_for(path):
+    """Every destination a Stage 2 table has rows for; none where it does not say."""
+    named = pd.read_csv(path, usecols=lambda c: c == "delivery_destination")
+    return set(named["delivery_destination"].astype(str)) if len(named.columns) else set()
+
+
 def mineral_catalog_for(dest, archived=None):
     """The Stage 2 catalog priced for `dest`, and a note saying where it came from.
 
@@ -1768,10 +1774,9 @@ def mineral_catalog_for(dest, archived=None):
     live = os.path.join(ROOT, "asteroid_pipeline",
                         master.CALC_CONFIG.mineral_catalog_file)
     if os.path.exists(live):
-        head = pd.read_csv(live, nrows=1)
-        if ("delivery_destination" in head
-                and str(head["delivery_destination"].iloc[0]) == dest
-                and run_could_read(archived, live)):
+        # Priced for `dest` ALONE: the solar system's table has every hub's rows,
+        # seven to a commodity, and the first of them is the first hub's.
+        if (priced_for(live) == {dest} and run_could_read(archived, live)):
             return live, "the live Stage 2 catalog"
     # ✅  MORE THAN ONE FROZEN EPOCH, as Stage 3 has (`transport_tables_for`).
     # `spacesheet/frozen/stage2/` itself is the 2026-09-09 campaign set; each
