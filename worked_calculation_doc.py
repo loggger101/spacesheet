@@ -90,6 +90,13 @@ def pct(value, places=2):
     return fmt(float(value) * 100.0, places) + "%"
 
 
+def hold_said(C):
+    """What the hold is made of: "25% of the fairing", in so many pieces."""
+    hold = C["hold"]
+    piece = "%s of the fairing" % pct(hold["share"], 0)
+    return piece if hold["most"] == 1 else "%d pieces of %s each" % (hold["most"], piece)
+
+
 def sig(value, places=6):
     """A ratio or a multiplier, where the digits matter more than the size."""
     return fmt(value, places)
@@ -1751,9 +1758,8 @@ def doc_repair_closed_form(out, rep, n, last):
                         "radioisotope ceiling allows", fmt(rep["ceiling"], 0)])
     if kind == "volume":
         lines = [
-            ("V_ret,%d" % n, "= %s m3, against a hold of 0.25 * %s = %s m3"
-             % (prec(rep["ret_vol"], 12), prec(rep["fairing"], 8),
-                prec(rep["usable"], 12)),
+            ("V_ret,%d" % n, "= %s m3, against a hold of %s m3"
+             % (prec(rep["ret_vol"], 12), prec(rep["usable"], 12)),
              "%s's concentrate, each phase at its own density, at a "
              "payload of %s kg" % (solve, prec(rep["m_pay"], 12))),
             (cap, "= m_pay * V_hold / V_ret * (1 - 1e-9)"),
@@ -1764,7 +1770,7 @@ def doc_repair_closed_form(out, rep, n, last):
         return ("The concentrate overfilled the hold, so the payload was "
                 "re-solved",
                 "Measured at its phases' own densities, unpacked, the "
-                "concentrate took more room than a quarter of the fairing. "
+                "concentrate took more room than the hold has. "
                 "At a fixed blend the volume scales with the payload, so "
                 "the payload that fills the hold is one ratio, and the "
                 "mission is priced again under it.",
@@ -2009,8 +2015,8 @@ def s_cascade(out):
          % (fmt(C["rate_kg_yr"], 0), fmt(C["cfg"].max_mining_duration_yr, 1),
             "feed" if a["beneficiated"] else "payload itself"),
          fmt(M["throughput"], 0)],
-        ["volume", "%s of the fairing at %s kg/L"
-         % (pct(0.25, 0), fmt(C["rho"], 2)), fmt(M["vol_cap"], 0)],
+        ["volume", "%s at %s kg/L" % (hold_said(C), fmt(C["rho"], 2)),
+         fmt(M["vol_cap"], 0)],
         ["rocket equation", "the closed form above", fmt(cas["m_pay"], 0)],
     ]
     if M["payload_cap"] is not None and not M.get("repair"):
@@ -2342,9 +2348,9 @@ def s_cascade(out):
         # four, because `prec` drops trailing zeros: the mars_surface raw
         # winner's 17.9957 m3 printed as "18", which pins nothing.
         html_out.append(para(
-            "The returned cargo occupies %s m3 against a %s m3 allowance, a "
-            "quarter of the %s m3 fairing, so the %s bound the payload."
-            % (prec(M["ret_vol"], 6), fmt(0.25 * C["fairing_m3"], 1),
+            "The returned cargo occupies %s m3 against a %s m3 hold (%s; the "
+            "fairing has %s m3), so the %s bound the payload."
+            % (prec(M["ret_vol"], 6), fmt(C["hold"]["usable"], 1), hold_said(C),
                fmt(C["fairing_m3"], 1),
                "volume cap" if M["m_pay"] >= M["vol_cap"] * 0.999999
                else "mass budget rather than the volume cap")))
@@ -3682,6 +3688,9 @@ def refuelled(out):
     ]
     if reuse["taken"]:
         terms += [
+            ("built", "= %d * %d / %d = %d" % (P["n"], reuse["built"], row,
+                                               cst["ships_built"]),
+             "ships in the whole programme"),
             ("launch", "= %s - %s = %s" % (usd(reuse["launch_before"], 2),
                                            usd(reuse["launch_less"], 2),
                                            usd(lines["launch"], 2))),

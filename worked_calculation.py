@@ -1001,6 +1001,8 @@ def dials_in_force(C):
             int(C["cfg"].max_launches_per_ship) if C["depot"]["filled"] else 1,
             "on only where the row carries <i>launches_per_ship</i> (calc 1.52.0 and "
             "later), and the config says how many"),
+        "hold_in_pieces": (C["hold"]["told"], "on only where the row carries "
+                           "<i>hold_pieces</i> (calc 1.52.0 and later)"),
         "reuse_ships": (C["depot"]["freight"] is not None,
                         "on only where the row carries <i>ships_built</i> (calc 1.52.0 "
                         "and later) and the ship ends at a depot"),
@@ -3298,6 +3300,8 @@ def context(body, archived, tables):
                     if pd.isna(veh["fairing_volume_m3"])
                     else float(veh["fairing_volume_m3"])),
         fairing_assumed=bool(pd.isna(veh["fairing_volume_m3"])),
+        hold=hold_terms(archived, cfg, arch, shape["aero"], veh,
+                        float(body["density_gcm3"])),
         thruster_eff=float(pro["thruster_efficiency"]),
         thruster_kg_per_n=float(pro["thruster_kg_per_n"]),
         ppu_kg_per_kw=val("Power processing unit specific mass",
@@ -3518,6 +3522,36 @@ def depot_terms(archived, cfg, price_parts, arch):
             "life": float(getattr(cfg, "ship_life_yr", 0.0)),
             "refit": float(getattr(cfg, "ship_refit_fraction", 0.0)),
             "turnaround": float(getattr(cfg, "ship_turnaround_yr", 0.0))}
+
+
+def hold_terms(archived, cfg, arch, aero, veh, rho):
+    """How this row's run sized the ship's hold (calc 1.52.0).
+
+    `most` is how many pieces the hold was searched with: the first of one, two, four
+    and so on that has the pieces the row filled, and that holds its load at the ore's
+    density `rho`.  The second is not the first again: the model holds a load to the hold
+    as ore before it concentrates it, and what comes out may fill fewer.  A piece is
+    `share` of one fairing.  A row without `hold_pieces` had a hold in one piece.
+    """
+    pieces = archived.get("hold_pieces")
+    told = pieces is not None and not pd.isna(pieces)
+    joined = told and not (aero or arch["returns_to_earth"] or arch.get("needs_lander"))
+    share = float(getattr(cfg, "hold_fairing_share", 0.25))
+    fairing = (master.DEFAULT_FAIRING_VOLUME_M3 if pd.isna(veh["fairing_volume_m3"])
+               else float(veh["fairing_volume_m3"]))
+    piece, most = share * fairing, 1
+    if joined:
+        load = float(archived["max_payload_kg"]) * (1.0 - 1e-9)
+        top = max(1, int(cfg.max_launches_per_ship))
+        while most < top and (most < float(pieces) or piece * most * 1000.0 * rho < load):
+            most = min(2 * most, top)
+    return {"told": told, "most": most, "share": share, "usable": piece * most}
+
+
+def hold_pieces(C, m3):
+    """How many pieces of the hold `m3` of cargo fills."""
+    most = C["hold"]["most"]
+    return max(1, min(most, math.ceil(m3 / (C["hold"]["usable"] / most) * (1.0 - 1e-9))))
 
 
 def launches_for(C, kg):
@@ -5010,7 +5044,7 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
     # rebuilt underneath.  Propellant made on site comes off BOTH budgets
     # before any ore is loaded, which is the cost of ISRU and the part a flat
     # $/kg charge left out.
-    vol_cap = 0.25 * C["fairing_m3"] * 1000.0 * C["rho"]
+    vol_cap = C["hold"]["usable"] * 1000.0 * C["rho"]
     # The ISRU feed the PAYLOAD was netted against is the loop's, and the one
     # reported below is re-settled on the stack actually flown; the page
     # shows both, so it keeps the first under its own name.
@@ -5225,7 +5259,7 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
         # cap above; the concentrate's own phases can take more room than
         # that.  Without it the gto beneficiated 2014 UV210 flew 30,737 kg in
         # 29.731 m3 where its run, refit, flew 30,223 kg: 32 columns moved.
-        usable = 0.25 * C["fairing_m3"]
+        usable = C["hold"]["usable"]
         if ret_vol > usable:
             if depth >= last_repair:
                 return refuse("the concentrate overfills the hold and the "
@@ -5530,8 +5564,9 @@ def reliability(C, M, n_missions, fleet=1):
     p_cruise = math.exp(-M["duration"] / mtbf) if mtbf > 0 else 1.0
     # calc 1.52.0: a ship too heavy to come up in one piece needs each piece to
     # arrive; a tank of fuel that is lost is sent again.
-    pieces = launches_for(C, M["m_launch"] - M["m_oprop"]
-                          - (0.0 if C["isru"] else M["m_rprop"]))
+    pieces = max(hold_pieces(C, M["ret_vol"]),
+                 launches_for(C, M["m_launch"] - M["m_oprop"]
+                              - (0.0 if C["isru"] else M["m_rprop"])))
     one_launch = p_launch
     for _ in range(pieces - 1):
         p_launch *= one_launch
@@ -5695,7 +5730,7 @@ def cost(C, M, n_missions, per_ship, fleet=None, rows=1, p_ship_back=1.0):
     autonomy = val("Autonomous mining control & AI (NRE)") / n_missions
     handover = C["recovery_usd"]
     # calc 1.52.0: every launch after the first is licensed too, and docks.
-    launches = launches_for(C, M["m_launch"])
+    launches = max(launches_for(C, M["m_launch"]), hold_pieces(C, M["ret_vol"]))
     licensing = (C["licensing_usd"]
                  + (launches - 1) * (C["val"]("Depot berthing & handover operations",
                                               used=launches > 1)
@@ -6348,6 +6383,7 @@ def comparable(C, B, DV, M, P, ladder):
         "programme_options_priced": float(ladder["tried"]),
         # calc 1.52.0; absent before it, and reported skipped then.
         "launches_per_ship": float(cst["launches"]),
+        "hold_pieces": float(hold_pieces(C, M["ret_vol"])),
         "rigs_in_a_row": float(P["g"]), "ships_built": cst["ships_built"],
         "reflown_share": cst["reflown"],
         "array_oversize_factor": C["oversize"],

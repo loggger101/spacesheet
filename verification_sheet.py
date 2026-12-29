@@ -2247,7 +2247,7 @@ def payload_caps(out):
             ("mineable", "phi_min x m%s" % (", less the ISRU feed" if isru
                                             else ""),
              max(0.0, B["mineable"] - isru), "m_min"),
-            ("volume", "a quarter of the fairing at the ore's bulk density",
+            ("volume", "the hold's share of the fairing at the ore's bulk density",
              M["vol_cap"], "vol_cap")]
     if not C["beneficiated"]:
         caps.append(("throughput", "rate x t_dig,max, all the rig can move "
@@ -5062,9 +5062,9 @@ def repair_closed_form_steps(S, out, rep, n, last, met=False):
               "<b>Derived on this page</b>: each phase of that solve's hold "
               "at its own density, as %s works it out for the hold flown."
               % ref("stack"))
-        S.step("V_use" + sx, "V_hold", "the hold, a quarter of the fairing",
-               "0.25 * V_fair", "0.25 * %s" % P(rep["fairing"]),
-               rep["usable"], "m3", ["V_fair"])
+        formula, numbers, uses = hold_sum(S, C)
+        S.step("V_use" + sx, "V_hold", "what the hold takes",
+               formula, numbers, rep["usable"], "m3", uses)
         S.step(cap_key, cap_sym, "the payload that fills the hold",
                "m_pay,%d * V_hold / V_ret,%d * (1 - 1e-9)" % (n, n),
                "%s * %s / %s * (1 - 1e-9)" % (P(rep["m_pay"]),
@@ -5173,7 +5173,7 @@ def repair_closed_form_steps(S, out, rep, n, last, met=False):
           "the hold" % n, rep["m_pay"], "kg", first)
     S.put("vol_cap_1" + sx, "vol_cap,%d" % n, "the hold the fairing allows",
           rep["vol_cap"], "kg",
-          "<b>Derived on this page</b>: a quarter of the fairing at the "
+          "<b>Derived on this page</b>: the hold's share of the fairing at the "
           "ore's bulk density, worked out in %s." % ref("settled"))
     S.step(cap_key, cap_sym, "the ceiling: the volume itself",
            "vol_cap,%d, since m_pay,%d is over it" % (n, n),
@@ -5876,6 +5876,51 @@ def cargo_volume(S, out):
                "m_pay / rho / 1000",
                "%s / %s / 1000" % (P(M["m_pay"]), P(C["rho"])),
                M["ret_vol"], "m3", ["m_pay", "rho"])
+    if C["hold"]["most"] > 1:
+        joined_hold(S, C, M, out)
+
+
+def joined_hold(S, C, M, out):
+    """The pieces of the hold the cargo fills, and the launches that bring up the
+    ship and them."""
+    formula, numbers, uses = hold_sum(S, C, one=True)
+    S.step("n_piece", "n_piece", "pieces of the hold it fills",
+           "ceil(V_ret / (%s) * (1 - 1e-9))" % formula,
+           "ceil(%s / (%s) * (1 - 1e-9))" % (exact(M["ret_vol"]), numbers),
+           W.hold_pieces(C, M["ret_vol"]), "-", ["ret_vol"] + uses)
+    one = C["leo_cap"] / C["depot"]["slots"]
+    S.step("n_launch", "n_launch", "launches that bring it up",
+           "max(n_piece, ceil(m_launch / M_LEO,1 * (1 - 1e-9)))",
+           "max(%s, ceil(%s / %s * (1 - 1e-9)))" % (
+               P(W.hold_pieces(C, M["ret_vol"])), exact(M["m_launch"]), P(one)),
+           out["P"]["cost"]["launches"], "-", ["n_piece", "m_launch", "M_LEO1"],
+           "a launch for each piece of the hold, however light the ship is")
+
+
+def hold_sum(S, C, one=False):
+    """`(formula, numbers, inputs)` of what the hold takes, or `one` piece of it."""
+    hold = C["hold"]
+    if "V_fair" not in S.tag:
+        fairing_input(S, C)
+    if "hold_fairing_share" in field_docs("calc"):
+        if "f_hold" not in S.tag:
+            S.put("f_hold", "f_hold", "the hold's share of the fairing", hold["share"],
+                  "-", cite_config("hold_fairing_share"))
+        said, uses = "f_hold * V_fair", ["f_hold", "V_fair"]
+        numbers = "%s * %s" % (P(hold["share"]), P(C["fairing_m3"]))
+    else:                                           # a model from before the setting
+        said, uses = "0.25 * V_fair", ["V_fair"]
+        numbers = "0.25 * %s" % P(C["fairing_m3"])
+    if one or hold["most"] == 1:
+        return said, numbers, uses
+    if "n_hold" not in S.tag:
+        S.put("n_hold", "n_hold", "pieces the hold was sized for", hold["most"], "-",
+              "<b>Derived on this page</b>: the search tries 1, 2, 4 and so on up to "
+              "<i>max_launches_per_ship</i>, and this is the first of them that has the "
+              "pieces the run recorded in <i>hold_pieces</i> and takes its load as ore.")
+    return said + " * n_hold", "%s * %s" % (numbers, P(hold["most"])), uses + ["n_hold"]
+
+
 def part_context(S, out):
     """What the body fixes before any mission is tried: `asteroid_context`
     works these out once per body, ahead of every candidate."""
@@ -5941,16 +5986,12 @@ def part_settled(S, out):
            "own order: the payload and the feed, the hold they fill, the "
            "water it carries and its seal, the return stack, then the dig "
            "and the plant that powers it.")
-    if "V_fair" not in S.tag:
-        # A repair that measured the hold may have read it already.
-        fairing_input(S, C)
+    formula, numbers, uses = hold_sum(S, C)
     S.step("vol_cap", "vol_cap", "what the hold can physically carry",
-           "0.25 * V_fair * 1000 * rho",
-           "0.25 * %s * 1000 * %s" % (P(C["fairing_m3"]), P(C["rho"])),
-           M["vol_cap"], "kg", ["V_fair", "rho"],
-           "a quarter of the fairing, at the ore's bulk density; the quarter "
-           "is an engineering allowance typed in calc, and no published "
-           "return vehicle sets it")
+           formula + " * 1000 * rho", "%s * 1000 * %s" % (numbers, P(C["rho"])),
+           M["vol_cap"], "kg", uses + ["rho"],
+           "at the ore's bulk density; the share of the fairing is an engineering "
+           "allowance, and no published return vehicle sets it")
     # The payload FLOWN.  Part 6 ends on what the rocket equation can carry;
     # the model then takes the smallest of that and three physical ceilings
     # (`_evaluate_combo_at_ratio`'s settle-up: what the body allows, what the
@@ -6501,7 +6542,7 @@ def stack_steps(S, out):
                              P(M["m_oprop"])),
            M["m_launch"], "kg", ["m_at", "m_tank_out", "m_oprop"],
            "against a vehicle capacity of %s kg" % P(C["leo_cap"]))
-    if C["depot"]["slots"] > 1:
+    if C["depot"]["slots"] > 1 and C["hold"]["most"] == 1:
         one = C["leo_cap"] / C["depot"]["slots"]
         S.step("n_launch", "n_launch", "launches that bring it up",
                "ceil(m_launch / M_LEO,1 * (1 - 1e-9))",
@@ -7703,8 +7744,8 @@ def part_reliability(S, out):
             S.step("p_launch", "p_launch", "every piece of the ship arriving",
                    "p_launch,1 ^ %d" % pieces,
                    "%s ^ %d" % (P(rel["one_launch"]), pieces), rel["p_launch"], "-",
-                   ["p_launch1"], "the ship without its fuel takes %d launches; a "
-                   "tank of fuel that is lost is sent again" % pieces)
+                   ["p_launch1"], "the ship and its hold without the fuel take %d "
+                   "launches; a tank of fuel that is lost is sent again" % pieces)
         S.put("MTBF", "MTBF", "spacecraft mean time between failures",
               rel["mtbf"], "yr",
               cite_ops(C, "Spacecraft mean time between failures"))
@@ -8982,7 +9023,8 @@ def is_traced(value, decimals, known):
                 # that is deliberately shown short.
                 if k and abs(target - k) <= abs(k) * 5e-3:
                     return True
-            elif abs(target - k) <= 0.5 * 10 ** (-decimals) * scale * 1.000001:
+            elif abs(target - k) <= (0.5 * 10 ** (-decimals) * scale * 1.000001
+                                      + 8 * math.ulp(k)):
                 return True
     return False
 

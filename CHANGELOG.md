@@ -34,6 +34,9 @@
   what bringing it there costs, and shows what flying again saves. The price of that
   freight is read back out of Stage 2's own prices, as the model reads it. Rigs that
   follow one another (`rigs_in_a_row`) are one more table under the fleet's.
+- **Derives a hold in pieces** (`hold_pieces`). A ship that stays in orbit may bring up its
+  hold in as many pieces as it has launches. The page reads how many the row filled, works
+  out how many its cargo needs, and counts a launch for each.
 - **Derives a mission from all of an asteroid** (`full_makeup`): every mineral that
   `comp_makeup` names, the two pure ends of a mineral sold as the one good it is.
 - **Holds a price to what a base there would pay to make the thing itself**
