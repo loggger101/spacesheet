@@ -1,5 +1,65 @@
 # Changelog
 
+## v0.4.0 (2027-01-01)
+
+- **Derives calc 1.52.0's electric stage.** It is sized on the fuel the mission
+  burns, made at the body or not. Where the load does not fill the rocket the page
+  shows each try at the stage that flies its own fuel, works the last one out, and
+  shows that it gives itself back. The thrust time in the mission clock is worked
+  from the fuel and the thrust, one unit after the other where there are two. Two units
+  are split so that the pair weighs least, the fuel the return unit takes for itself
+  counted: the page works out the return fuel with no unit aboard first.
+- **A setting whose value is empty text says so** in the table of settings. `hub_results` is
+  the first, and its blank cell failed the page's own check.
+- **Derives the sizing loop's extra passes**: a loop that backed off and has not
+  settled doubles its step.
+- **Reads the mining rig off the row** (`mining_rig_kg`), where the run searched
+  its size. A row without that column has the config's one size, as before.
+- **Derives the price that falls past a market's ceiling** (`surplus_price_curve`).
+  Each phase sold past one shows how many ceilings were sold before it and after it,
+  and what that stretch of the demand curve is worth. The row's calc stamp says
+  whether its run had it.
+- **Reads what else the run searched off the row**: the burn time the electric stage is
+  sized for (`ep_burn_limit_yr`), and the load and the concentration ratio of a mission
+  that carries less than it could (`load_limit_kg`, `load_limit_ratio`). The page prices
+  that load as one more rung beside the full ones, so it still has to win.
+- **Derives a mission on a reactor** (`power_source` fission): one specific mass for the
+  plant and the electric stage, its fixed mass on the return vehicle, its own price a
+  watt. The worked calculation refuses one by name.
+- **Derives the stage that lands the cargo on the Moon and Mars** (`land_on_rockets`):
+  its fuel, its dry mass and, at Mars, the entry system that holds the cargo to the
+  share that goods from Earth land with. What it weighs is carried from departure, so
+  the page works it out before the return vehicle, and prices it on its own. The row's
+  `landing_stage_kg` column says whether its run had it.
+- **Derives fuel depots.** A ship filled by several launches is sized for all of them and
+  pays for those it needs, with a licence and a docking for each after the first
+  (`launches_per_ship`). A ship that flies again (`ships_built`, `reflown_share`): the
+  page lists which ship takes each launch, works out the fuel it needs from the depot and
+  what bringing it there costs, and shows what flying again saves. The price of that
+  freight is read back out of Stage 2's own prices, as the model reads it. Rigs that
+  follow one another (`rigs_in_a_row`) are one more table under the fleet's.
+- **Derives a hold in pieces** (`hold_pieces`). A ship that stays in orbit may bring up its
+  hold in as many pieces as it has launches. The page reads how many the row filled, works
+  out how many its cargo needs, and counts a launch for each.
+- **Derives a mission from all of an asteroid** (`full_makeup`): every mineral that
+  `comp_makeup` names, the two pure ends of a mineral sold as the one good it is.
+- **Holds a price to what a base there would pay to make the thing itself**
+  (`local_supply_usd_per_kg`, Stage 2 from 1.26.0), which on the Moon and Mars is less
+  than the freight for most goods.
+- **The worked calculation shows the landing stage**, which only the verification page did.
+- Held to 192 missions of a second trial run with all of that on, twelve leading and
+  twelve ordinary ones at each of the eight destinations, 191 of them to the bit and one
+  to its last digits. Every one the pages were made for, 6 to 9 a destination, passes
+  their checks; 36 rows of calc 1.51.0 derive to the bit, as before.
+- Held to 168 missions of a trial run at the eight destinations, six of them on a
+  reactor, all 96 quantities to the bit, and to 72 at the two surfaces with the
+  landing stage.
+- **A load just past its market's ceiling is worked out to more figures.** The page
+  took the small difference of two large rounded numbers, and `--sweep` failed on two
+  such missions at geo and leo.
+- An older row's page is the same but for the tables of settings and of names,
+  which gain the two switches and one constant, and those extra figures.
+
 ## v0.3.0 (2026-12-26)
 
 - **Derives calc 1.51.0's two finer searches.** The concentration sweep ends with

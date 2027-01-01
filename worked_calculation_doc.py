@@ -90,6 +90,13 @@ def pct(value, places=2):
     return fmt(float(value) * 100.0, places) + "%"
 
 
+def hold_said(C):
+    """What the hold is made of: "25% of the fairing", in so many pieces."""
+    hold = C["hold"]
+    piece = "%s of the fairing" % pct(hold["share"], 0)
+    return piece if hold["most"] == 1 else "%d pieces of %s each" % (hold["most"], piece)
+
+
 def sig(value, places=6):
     """A ratio or a multiplier, where the digits matter more than the size."""
     return fmt(value, places)
@@ -345,6 +352,9 @@ def terms_sentence(terms):
     if terms["surplus_frac"] > 0:
         on.append("a surplus sale at %s of full price"
                   % pct(terms["surplus_frac"], 0))
+    elif terms["surplus_frac"] < 0:
+        on.append("a surplus sale down a demand curve of elasticity %g"
+                  % -terms["surplus_frac"])
     elif terms["market"] == "capacity_cap":
         off.append("any sale past a market ceiling")
     parts = []
@@ -690,7 +700,7 @@ def s_nomenclature(out):
              prec(cfg.ep_target_thrust_yr, 4), "yr", "A"],
         ]
     vehicle_rows += [
-        ["m_rig", "mining hardware mass", prec(cfg.mining_hardware_kg, 8),
+        ["m_rig", "mining hardware mass", prec(C["rig_kg"], 8),
          "kg", "A"],
         ["d_0", "return-vehicle dry mass floor",
          prec(cfg.return_vehicle_dry_kg, 6), "kg", "A"],
@@ -744,10 +754,10 @@ def s_nomenclature(out):
          "yr", "A"],
         ["W_max", "rig maximum campaigns",
          prec(val("Mining rig maximum trips"), 4), "-", "A"],
-        ["N, F, W", "units, fleet, campaigns per ship%s"
+        ["N, F, W, G", "units, fleet, campaigns per ship, rigs in a row%s"
          % ((" (searched, %s)" % ref("searches")) if a["searched"]
             else " (pinned)"),
-         "%d, %d, %d" % (P["n"], P["f"], P["w"]), "-",
+         "%d, %d, %d, %d" % (P["n"], P["f"], P["w"], P["g"]), "-",
          "D" if a["searched"] else "A"],
         ["c_rig", "mining rig recurring cost",
          prec(val("Mining payload recurring cost"), 8), "$/kg", "A"],
@@ -1135,11 +1145,13 @@ def s_composition(out):
                 # showed the borrowed one.  They agree because `build` asserts
                 # it, which is a check and not a licence to print the other
                 # side of it.  See `model_borrows`.
-                shown = ("%s + %s * %s - %s"
+                shown = ("%s + %s * %s"
                          % (prec(part["terrestrial"], 8),
                             prec(part["utility"], 4),
-                            prec(chain["usd_per_kg"], 12),
-                            prec(part["refining"], 10)))
+                            prec(chain["usd_per_kg"], 12)))
+                if part["local"] is not None:
+                    shown = "min(%s, %s)" % (shown, prec(part["local"], 12))
+                shown += " - %s" % prec(part["refining"], 10)
             else:
                 shown = ("max(0, %s - %s)"
                          % (prec(part["terrestrial"], 8),
@@ -1156,7 +1168,10 @@ def s_composition(out):
                 "it on site costs. One <strong>shipped home</strong> is worth "
                 "its terrestrial quote less the downleg, floored at zero. "
                 "Which of the two happened is a Stage 2 column, not a "
-                "judgement made here."))
+                "judgement made here.%s"
+                % (" Where a base there could make it, nobody pays more than that "
+                   "costs."
+                   if any(p["local"] is not None for p in parts.values()) else "")))
             out_html.append(eq("P_c = p_terrestrial + u_c * P_L - c_refine "
                                "&nbsp;&nbsp; (used in space)"))
             out_html.append(table(
@@ -1743,9 +1758,8 @@ def doc_repair_closed_form(out, rep, n, last):
                         "radioisotope ceiling allows", fmt(rep["ceiling"], 0)])
     if kind == "volume":
         lines = [
-            ("V_ret,%d" % n, "= %s m3, against a hold of 0.25 * %s = %s m3"
-             % (prec(rep["ret_vol"], 12), prec(rep["fairing"], 8),
-                prec(rep["usable"], 12)),
+            ("V_ret,%d" % n, "= %s m3, against a hold of %s m3"
+             % (prec(rep["ret_vol"], 12), prec(rep["usable"], 12)),
              "%s's concentrate, each phase at its own density, at a "
              "payload of %s kg" % (solve, prec(rep["m_pay"], 12))),
             (cap, "= m_pay * V_hold / V_ret * (1 - 1e-9)"),
@@ -1756,7 +1770,7 @@ def doc_repair_closed_form(out, rep, n, last):
         return ("The concentrate overfilled the hold, so the payload was "
                 "re-solved",
                 "Measured at its phases' own densities, unpacked, the "
-                "concentrate took more room than a quarter of the fairing. "
+                "concentrate took more room than the hold has. "
                 "At a fixed blend the volume scales with the payload, so "
                 "the payload that fills the hold is one ratio, and the "
                 "mission is priced again under it.",
@@ -1891,7 +1905,7 @@ def s_cascade(out):
                 if len(pair) > 1 and all(math.isfinite(p) for p in pair)
                 else ", the only one of the two that closed"))))
     ledger = [
-        ("mining rig", fmt(C["cfg"].mining_hardware_kg, 1, "kg")),
+        ("mining rig", fmt(C["rig_kg"], 1, "kg")),
         ("power system", fmt(M["plant"], 1, "kg")),
         ("electric stage", fmt(M["ep"]["mass"], 1, "kg")),
     ]
@@ -1906,6 +1920,11 @@ def s_cascade(out):
     masses = [
         ("payload returned", fmt(M["m_pay"], 1, "kg")),
         ("return vehicle dry", fmt(M["m_dry"], 1, "kg")),
+    ]
+    if C["landing"] is not None:
+        masses.append(("of it, the stage that lands the cargo",
+                       fmt(landing_kg(C, M), 1, "kg")))
+    masses += [
         ("volatile containment", fmt(M["m_containment"], 1, "kg")),
         ("heat shield", fmt(M["m_tps"], 1, "kg")),
     ]
@@ -1925,6 +1944,11 @@ def s_cascade(out):
          "<strong>%s</strong>" % fmt(M["m_launch"], 1, "kg")),
         ("vehicle capacity to LEO", fmt(C["leo_cap"], 1, "kg")),
     ]
+    if C["depot"]["slots"] > 1:
+        # calc 1.52.0: the ship is filled in orbit by several launches.
+        masses.append(("launches that bring it up", "%d, of %s kg each at most"
+                       % (out["P"]["cost"]["launches"],
+                          fmt(C["leo_cap"] / C["depot"]["slots"], 1))))
     R, DV = M["R"], out["DV"]
     ve_note = ("effective, inflated %s for boil-off" % sig(M["boiloff_factor"], 6)
                if M["boiloff_factor"] != 1.0 else "")
@@ -1991,10 +2015,15 @@ def s_cascade(out):
          % (fmt(C["rate_kg_yr"], 0), fmt(C["cfg"].max_mining_duration_yr, 1),
             "feed" if a["beneficiated"] else "payload itself"),
          fmt(M["throughput"], 0)],
-        ["volume", "%s of the fairing at %s kg/L"
-         % (pct(0.25, 0), fmt(C["rho"], 2)), fmt(M["vol_cap"], 0)],
+        ["volume", "%s at %s kg/L" % (hold_said(C), fmt(C["rho"], 2)),
+         fmt(M["vol_cap"], 0)],
         ["rocket equation", "the closed form above", fmt(cas["m_pay"], 0)],
     ]
+    if M["payload_cap"] is not None and not M.get("repair"):
+        caps_rows.append(["the searched load", "calc 1.52.0 "
+                          "<em>search_load</em>: smaller loads are tried on "
+                          "their merits, and this one cost least per dollar "
+                          "sold", fmt(M["payload_cap"], 0)])
     # Every repair the flown solve descends from, in the model's order, each
     # shown as its own closed form at that solve's numbers, so it is derived
     # on the page rather than asserted.  One of a chain was all it showed,
@@ -2197,6 +2226,8 @@ def s_cascade(out):
         # would produce a stage the run did not fly and a mass ledger that
         # does not add up.
         seconds = C["cfg"].ep_target_thrust_yr * 365.25 * 24.0 * 3600.0
+        # calc 1.52.0: the load flown, with the stage itself aboard.
+        on = ep.get("loads") or cas
         # calc 1.47.0: where two units flew, this is the one stage they were
         # weighed against, and the units follow it.
         pair = ep.get("flew") == "pair"
@@ -2204,12 +2235,14 @@ def s_cascade(out):
         html_out.append(deriv([
             ("t_burn", "= %s yr * 365.25 * 24 * 3600 = %s s"
              % (prec(C["cfg"].ep_target_thrust_yr, 4), prec(seconds, 12))),
-            ("m_prop", "= %s kg" % prec(cas["m_prop"], 12),
+            ("m_prop", "= %s kg" % prec(on["m_prop"], 12),
              "the converging pass's load, which is what the stage is sized "
-             "on"),
+             "on" + (", its own mass aboard: the load does not fill the "
+                     "rocket, so the stage is solved for the one that is "
+                     "enough for its own fuel" if ep.get("solve") else "")),
             ("P", "= m_prop v_e^2 / (2 eta t_burn)"),
             ("", "= %s * %s / (2 * %s * %s)"
-             % (prec(cas["m_prop"], 12), prec(C["ve"] ** 2, 12),
+             % (prec(on["m_prop"], 12), prec(C["ve"] ** 2, 12),
                 prec(C["thruster_eff"], 4), prec(seconds, 12))),
             ("", "= %s W" % prec(sh["power"], 12)),
             ("T", "= m_prop v_e / t_burn = %s N" % prec(sh["thrust"], 12)),
@@ -2315,9 +2348,9 @@ def s_cascade(out):
         # four, because `prec` drops trailing zeros: the mars_surface raw
         # winner's 17.9957 m3 printed as "18", which pins nothing.
         html_out.append(para(
-            "The returned cargo occupies %s m3 against a %s m3 allowance, a "
-            "quarter of the %s m3 fairing, so the %s bound the payload."
-            % (prec(M["ret_vol"], 6), fmt(0.25 * C["fairing_m3"], 1),
+            "The returned cargo occupies %s m3 against a %s m3 hold (%s; the "
+            "fairing has %s m3), so the %s bound the payload."
+            % (prec(M["ret_vol"], 6), fmt(C["hold"]["usable"], 1), hold_said(C),
                fmt(C["fairing_m3"], 1),
                "volume cap" if M["m_pay"] >= M["vol_cap"] * 0.999999
                else "mass budget rather than the volume cap")))
@@ -2851,7 +2884,7 @@ def s_clock(out):
     ]
     clock = [
         ("rate", "= m_rig * gamma * 365.25 = %s * %s * 365.25 = %s kg/yr"
-         % (prec(cfg.mining_hardware_kg, 8),
+         % (prec(C["rig_kg"], 8),
             prec(cfg.mining_rate_kg_per_day_per_kg_rig, 4),
             prec(C["rate_kg_yr"], 12))),
         ("t_dig", "= rock moved / rate = %s / %s = %s yr"
@@ -2869,8 +2902,10 @@ def s_clock(out):
          % prec(M["chem_fit"], 12)),
     ]
     if M["electric_floor"] > 0:
-        clock.append(("electric floor", "= t_burn + t_stay = %s + %s = %s yr"
-                      % (prec(cfg.ep_target_thrust_yr, 4),
+        clock.append(("electric floor", "= t_%s + t_stay = %s + %s = %s yr"
+                      % ("thrust" if C["ep_flown"] else "burn",
+                         prec(M["ep"]["thrust_yr"], 12 if C["ep_flown"]
+                              else 4),
                          prec(M["stay"], 12), prec(M["electric_floor"], 12))))
     clock += [
         ("T_miss", "= max(1, %s) = %s yr"
@@ -3134,12 +3169,15 @@ def s_market(out):
     # after the first.
     waves = rev.get("waves")
     if waves:
+        # calc 1.52.0: rigs that follow one another sell over all their years.
+        span = "W * G" if P["g"] > 1 else "W"
         window = [
-            ("omega", "= (T_miss + (W - 1) * T_cad) / N"),
+            ("omega", "= (T_miss + (%s - 1) * T_cad) / N" % span),
             ("", "= (%s + %d * %s) / %d"
              % (prec(M["duration"], 12), waves - 1,
                 prec(M["cadence"], 12), n),
-             "W waves of F deliveries; the last sells W - 1 cadences on"),
+             "%s waves of F deliveries; the last sells %s - 1 cadences on"
+             % (span, span)),
             ("", "= %s yr" % prec(rev["window"], 15),
              "how long one delivery's worth of market accumulates"),
         ]
@@ -3176,7 +3214,8 @@ def s_market(out):
                   "of the unbounded hold's value")]),
         para(MARKET_PROSE["capacity_cap"]),
         eq("allowance = ceiling_kg_per_yr * "
-           + ("[duration + (W - 1) * cadence] / N" if waves else
+           + ("[duration + (%s - 1) * cadence] / N"
+              % ("W * G" if P["g"] > 1 else "W") if waves else
               "[duration + (N - 1) * cadence / F] / N")),
         h(3, "The accumulation window behind one delivery"),
         deriv(window),
@@ -3213,7 +3252,8 @@ def s_market(out):
              % (prec(rev["capped"]["value"], 12), prec(M["m_pay"], 12),
                 prec(rev["delivered"], 12))),
         ]),
-        kv([("accumulation window", fmt(rev["window"], 4, "yr")),
+        kv([("first launch to last sale", fmt(P["cost"]["span"], 4, "yr")),
+            ("accumulation window", fmt(rev["window"], 4, "yr")),
             ("gross value, unbounded", musd(rev["gross_base"])),
             ("value after the ceilings", musd(rev["capped"]["value"])),
             ("market clearing fraction", sig(rev["clearing"], 6)),
@@ -3227,6 +3267,15 @@ def s_market(out):
             "did. The ceiling still bounds the programme, because the "
             "marginal kilogram past it is worth strictly less than the one "
             "before it." % (pct(frac, 0), fmt(rev["surplus"], 1))))
+    elif frac < 0:
+        html_out.append(note(
+            "ok",
+            "Material past a ceiling <strong>sells for less the more of it "
+            "there is</strong>: %s kg of this load did. A market "
+            "that takes one ceiling at the full price takes x of them at "
+            "x^(-1/%g) of it, each kilogram sells at the price that clears it, "
+            "and those before it keep theirs."
+            % (fmt(rev["surplus"], 1), -frac)))
     else:
         html_out.append(note(
             "warn",
@@ -3235,6 +3284,23 @@ def s_market(out):
             "which is what calc 1.21.0 shipped and what every cell of the "
             "2026-09 campaign was measured on." % fmt(rev["unsold"], 1)))
     return "".join(html_out)
+
+
+def ladder_grid(programmes, best):
+    """The programme ladder as a grid of fleets by campaigns: its head and rows."""
+    grid = {(p["f"], p["w"]): p for p in programmes}
+    campaigns = sorted({w for _f, w in grid})
+    rows = []
+    for f in sorted({f for f, _w in grid}):
+        row = ["<strong>%d</strong>" % f]
+        for w in campaigns:
+            p = grid.get((f, w))
+            row.append("-" if p is None else
+                       "<strong>%s</strong>" % sig(p["obj"], 4)
+                       if (p["f"], p["w"], p["g"]) == (best["f"], best["w"], best["g"])
+                       else sig(p["obj"], 4))
+        rows.append(row)
+    return ["fleet F"] + ["W = %d" % w for w in campaigns], rows
 
 
 def s_searches(out):
@@ -3253,6 +3319,9 @@ def s_searches(out):
             elif how["kind"] == "past":
                 made = "%s * %s^%d" % (prec(how["lo"], 6),
                                        prec(how["step"], 6), how["i"])
+            elif how["kind"] == "load":
+                made = "the load search's, at %s kg or less" % fmt(
+                    how["limit"], 0)
             elif how["kind"] == "narrow":
                 made = "sqrt(%s * %s)" % (prec(how["other"], 6),
                                           prec(how["centre"], 6))
@@ -3348,24 +3417,8 @@ def s_searches(out):
         # order shows which programme won and conceals the SHAPE of the
         # surface, which is the whole argument for searching the two jointly.
         # A grid shows the turnover in both directions at once.
-        grid = {}
-        for p in ladder["coarse"]:
-            grid[(p["f"], p["w"])] = p
-        fleets = sorted({f for f, _w in grid})
-        campaigns = sorted({w for _f, w in grid})
-        head = ["fleet F"] + ["W = %d" % w for w in campaigns]
-        grid_rows = []
-        for f in fleets:
-            row = ["<strong>%d</strong>" % f]
-            for w in campaigns:
-                p = grid.get((f, w))
-                if p is None:
-                    row.append("-")
-                elif p["f"] == best["f"] and p["w"] == best["w"]:
-                    row.append("<strong>%s</strong>" % sig(p["obj"], 4))
-                else:
-                    row.append(sig(p["obj"], 4))
-            grid_rows.append(row)
+        grid = {(p["f"], p["w"]): p for p in ladder["coarse"]}
+        head, grid_rows = ladder_grid(ladder["coarse"], best)
         html_out.append(h(3, "The programme ladder"))
         html_out.append(para(
             "Programme size is searched jointly with everything else. A "
@@ -3373,14 +3426,26 @@ def s_searches(out):
             "missions; a larger fleet delivers more often and each delivery "
             "gets a smaller slice of the market. The optimum is where those "
             "two turn over, and it is interior."))
-        html_out.append(eq("N = F * W &nbsp;&nbsp; W &lt;= trips = %d"
-                           % out["M"]["trips"]))
+        html_out.append(eq("N = F * W%s &nbsp;&nbsp; W &lt;= trips = %d"
+                           % (" * G" if ladder["row_of"] else "",
+                              out["M"]["trips"])))
         html_out.append(table(head, grid_rows))
         html_out.append(para(
             "Every cell is a cost/revenue ratio, and the coarse ladder is "
             "%d programmes. The best of them is F = %d, W = %d."
             % (len(ladder["coarse"]), min(grid, key=lambda k: grid[k]["obj"])[0],
                min(grid, key=lambda k: grid[k]["obj"])[1])))
+        if ladder["row_of"]:
+            html_out.append(h(3, "One rig after another"))
+            html_out.append(para(
+                "When a rig is worn out another can take its place. A programme "
+                "may go on launching for %s years, which is %d launches one after "
+                "another at this body, so G = floor(%d / W) rigs can follow one "
+                "another where there is rock enough. This is the same grid at that "
+                "many."
+                % (fmt(C["depot"]["launch_years"], 0), ladder["slots"],
+                   ladder["slots"])))
+            html_out.append(table(*ladder_grid(ladder["row_of"], best)))
         if ladder["refine"]:
             ref = [[p["n"], p["f"], p["w"], musd(p["cost"]["total"]),
                     musd(p["expected"]),
@@ -3396,12 +3461,24 @@ def s_searches(out):
             html_out.append(table(
                 ["N", "ships", "campaigns/ship", "cost", "expected revenue",
                  "cost / revenue"], ref))
+        if ladder["other_rows"]:
+            html_out.append(para(
+                "And at the winner's fleet and campaigns, every other number of "
+                "rigs in a row:"))
+            html_out.append(table(
+                ["rigs in a row G", "N", "cost", "expected revenue",
+                 "cost / revenue"],
+                [[p["g"], p["n"], musd(p["cost"]["total"]), musd(p["expected"]),
+                  sig(p["obj"], 6) + (" &nbsp;&lt;-- argmin" if p is best else "")]
+                 for p in sorted(ladder["other_rows"] + [best],
+                                 key=lambda p: p["g"])]))
         # ⚠️  WHY IT TURNS OVER, which no ratio on its own can say.  The
         # window falls as 1/F once the mission term is amortised, so each
         # delivery's allowance shrinks with the fleet while cost scales with
         # it.  The ladder stops where the ceilings first begin to bite.
-        turn = [p for p in sorted(ladder["coarse"] + ladder["refine"],
-                                  key=lambda x: x["f"]) if p["w"] == best["w"]]
+        turn = [p for p in sorted(ladder["coarse"] + ladder["row_of"]
+                                  + ladder["refine"], key=lambda x: x["f"])
+                if (p["w"], p["g"]) == (best["w"], best["g"])]
         if len(turn) > 2:
             turn_rows = []
             for p in turn:
@@ -3429,7 +3506,7 @@ def s_searches(out):
             "%d programmes were priced in all. The ladder is geometric in the "
             "fleet and exhaustive in campaigns-per-ship, then refined once "
             "around the coarse winner, so it is not an exhaustive search."
-            % (len(ladder["coarse"]) + len(ladder["refine"]))))
+            % ladder["tried"]))
         if ladder.get("max_n", float("inf")) != float("inf"):
             html_out.append(para(
                 "A programme takes its feed from the body once per mission, "
@@ -3529,6 +3606,11 @@ def s_reliability(out):
                           len(rel["terms"]) - 1))),
             ("p_mining", "= (1/N) sum over %d missions = %s"
              % (len(rel["terms"]), prec(rel["p_mining"], 15))),
+            *([("p_launch", "= %s ^ %d = %s" % (prec(rel["one_launch"], 6),
+                                                rel["pieces"],
+                                                prec(rel["p_launch"], 12)),
+                "the ship without its fuel takes that many launches")]
+              if rel["pieces"] > 1 else []),
             ("P", "= %s * %s * %s = %s"
              % (prec(rel["p_launch"], 6), prec(rel["p_cruise"], 12),
                 prec(rel["p_mining"], 12), prec(rel["p_succ"], 15))),
@@ -3545,6 +3627,133 @@ def s_reliability(out):
              "discount belongs on revenue alone, which is the conservative "
              "and the correct treatment."),
     ])
+
+
+def refuelled(out):
+    """The flights a ship already at the depot makes (calc 1.52.0), or nothing."""
+    C, M, P = out["C"], out["M"], out["P"]
+    cst, depot = P["cost"], C["depot"]
+    reuse = cst["reuse"]
+    if reuse is None:
+        return []
+    lines, R = cst["lines"], M["R"]
+    row = cst["in_a_row"]
+    terms = [
+        ("T_away", "= T_miss + turnaround = %s + %s = %s yr"
+         % (prec(M["duration"], 12), prec(depot["turnaround"], 6),
+            prec(reuse["away"], 12)), "how long one flight keeps the ship"),
+        ("flights", "= floor(life / T_away) = floor(%s / %s) = %d"
+         % (prec(depot["life"], 6), prec(reuse["away"], 12), reuse["trips"]),
+         "in a ship's life"),
+        ("freight", "= (%s - %s) / %s = %s /kg"
+         % (usd(depot["freight"]["gross"], 4), usd(depot["freight"]["terrestrial"], 4),
+            prec(depot["freight"]["utility"], 6), usd(depot["freight"]["usd"], 4)),
+         "what goods from Earth cost at the depot, out of the price of "
+         + esc(depot["freight"]["name"])),
+        ("sent", "= m_at - m_rig - m_dry = %s - %s - %s = %s kg"
+         % (prec(M["m_at"], 12), prec(C["rig_kg"], 8), prec(M["m_dry"], 12),
+            prec(reuse["sent"], 12)), "all but the ship and the rig, from Earth"),
+        ("fuel out", "= (sent + m_dry) k_ret (R_ret - 1) = %s kg"
+         % prec(reuse["fuel"], 12),
+         "the way home backwards, against %s kg from low orbit"
+         % prec(M["m_oprop"], 12)),
+        ("one flight", "= (%s + %s * (1 + %s)) * %s + %s = %s"
+         % (prec(reuse["sent"], 12), prec(reuse["fuel"], 12),
+            prec(reuse["tank_frac"], 12), usd(depot["freight"]["usd"], 4),
+            usd(reuse["handover"], 0), usd(reuse["flight_usd"], 2)),
+         "sent to the depot and docked there, against %s for a launch from Earth"
+         % usd(reuse["launch"], 2)),
+    ]
+    if reuse["with_rig"] > 0.0:
+        terms.append(("a new rig", "= (%s + %s * (1 + %s)) * %s = %s"
+                      % (prec(C["rig_kg"], 8), prec(reuse["rig_fuel"], 12),
+                         prec(reuse["tank_frac"], 12),
+                         usd(depot["freight"]["usd"], 4), usd(reuse["rig_usd"], 2)),
+                      "sent the same way, with the fuel that carries it"))
+    terms += [
+        ("again", "= (%d - %d) / %d%s = %s"
+         % (row, reuse["would_build"], row,
+            "" if reuse["back"] == 1.0 else " * %s" % prec(reuse["back"], 12),
+            prec(reuse["would_again"], 12)),
+         "the flights made by a ship that flew before"),
+        ("ships", "= %s * (1 - %s * (1 - %s)) = %s"
+         % (usd(reuse["new_ship"] * reuse["lc"], 2), prec(reuse["would_again"], 12),
+            prec(depot["refit"], 4), usd(reuse["ships_usd"], 2)),
+         "new ships built and old ones refitted, a mission"),
+        ("saved", "= %s on the ships + %s on the launch + %s on its fuel = %s"
+         % (usd(reuse["capsule_before"] - reuse["ships_usd"], 2),
+            usd(reuse["launch_less"], 2), usd(reuse["fuel_less"], 2),
+            usd(reuse["saved"], 2)),
+         "" if reuse["taken"] else "not above zero, so every flight is a new ship's"),
+    ]
+    if reuse["taken"]:
+        terms += [
+            ("built", "= %d * %d / %d = %d" % (P["n"], reuse["built"], row,
+                                               cst["ships_built"]),
+             "ships in the whole programme"),
+            ("launch", "= %s - %s = %s" % (usd(reuse["launch_before"], 2),
+                                           usd(reuse["launch_less"], 2),
+                                           usd(lines["launch"], 2))),
+            ("outbound propellant", "= %s - %s = %s"
+             % (usd(reuse["oprop_before"], 2), usd(reuse["fuel_less"], 2),
+                usd(lines["oprop"], 2)))]
+    return [
+        h(3, "Ships that fly again"),
+        para("A ship that has handed over its cargo is still at the depot. It is "
+             "refitted, takes on fuel sent there from Earth, and goes out again. "
+             "One launch a cadence: the ship that has been back longest takes it, "
+             "and a new one is built where none is back%s."
+             % ("" if reuse["rigs_too"] else ", or where a new rig is due and a ship "
+                "that is back has no room for its fuel")),
+        table(["launch", "ship", "its flight", "brings a new rig"],
+              [[r["launch"], r["ship"], r["flight"], "yes" if r["rig"] else "no"]
+               for r in reuse["log"]]),
+        deriv(terms),
+    ]
+
+
+def landing_kg(C, M):
+    """What the stage under this cargo weighs."""
+    return C["landing"]["fixed"] + C["landing"]["per"] * M["m_pay"]
+
+
+def landing(out):
+    """The stage that sets the cargo down (calc 1.52.0), or nothing."""
+    C, M = out["C"], out["M"]
+    L = C["landing"]
+    if L is None:
+        return []
+    kg = landing_kg(C, M)
+    if L["share"]:
+        terms = [
+            ("f_land", "= 1 / (%s * (1 + %s)) - 1 - %s = %s"
+             % (prec(L["share"], 6), prec(L["shield"], 6), prec(L["s"], 6),
+                prec(L["per"], 12)),
+             "entry system for each kilogram of cargo: %s of what enters the air "
+             "is cargo on the ground" % pct(L["share"], 0)),
+            ("landing stage", "= f_land * m_pay = %s kg, at %s /kg"
+             % (prec(kg, 12), usd(L["usd"], 2)))]
+    else:
+        fuel = L["fuel"]
+        terms = [
+            ("R_land", "= exp(1000 * %s / (%s * g_0)) = %s"
+             % (prec(L["dv"], 6), prec(L["isp"], 6), prec(L["ratio"], 12)),
+             "the landing burn, on %s" % esc(fuel["name"])),
+            ("tank", "= %s / %s = %s"
+             % (prec(float(fuel["tank_kg_per_L"]), 6),
+                prec(float(fuel["density_kg_per_L"]), 6), prec(L["tank"], 12)),
+             "per kilogram of that fuel"),
+            ("landing stage", "= (R_land - 1) * (1 + tank) per kilogram set down = %s kg"
+             % prec(kg, 12)),
+            ("its price", "= (%s + tank * %s) / (1 + tank) = %s /kg"
+             % (usd(L["price"], 2),
+                usd(C["val"]("Propellant tank recurring cost"), 0), usd(L["usd"], 2)))]
+    return [
+        h(3, "The stage that lands the cargo"),
+        para("An ion engine pushes with a few newtons and cannot lower this cargo "
+             "onto a surface. A stage of its own does, carried from Earth and back; "
+             "it is part of the return vehicle's dry mass, at a price of its own."),
+        deriv(terms)]
 
 
 def s_cost(out):
@@ -3583,11 +3792,14 @@ def s_cost(out):
     lc_note = " x lc" if lc != 1.0 else ""
     rep = cst.get("repeat") or {"share": 0.0}
     rep_note = (", less the repeat flights' rig" if rep["share"] > 0 else "")
+    # calc 1.52.0: what a ship that flies again changes is worked out below.
+    reuse = cst["reuse"] if cst["reuse"] and cst["reuse"]["taken"] else None
+    again_note = ", less the flights by the same ship" if reuse else ""
     basis = {
         "launch": "%s kg x %s%s"
                   % (fmt(M["m_launch"], 1),
                      usd(float(C["veh"]["usd_per_kg_to_leo"]), 0) + "/kg",
-                     rep_note),
+                     rep_note + again_note),
         # ⚠️  THE PRICE THE RUN PAID, WHICH IS THE ONE THE LINE BESIDE
         # IT WAS COSTED AT.  These read `C["pro"]["cost_usd_per_kg"]` -- the
         # Stage 3 table as it stands TODAY -- while the cost came from the
@@ -3596,7 +3808,7 @@ def s_cost(out):
         # line.  See `run_propellant_price`.
         "oprop": "%s kg x %s%s"
                  % (fmt(M["m_oprop"], 1),
-                    usd(C["prop_usd_per_kg"], 0) + "/kg", rep_note),
+                    usd(C["prop_usd_per_kg"], 0) + "/kg", rep_note + again_note),
         "rprop": "%s kg x %s"
                  % (fmt(M["m_rprop"], 1),
                     usd(C["isru_opex"] if a["isru"]
@@ -3605,7 +3817,7 @@ def s_cost(out):
                % (musd(cst["rig_total"] - cst["terminal"]), cst["share"]),
         "capsule": "%s kg x %s%s"
                    % (fmt(M["m_dry"], 1), usd(C["capsule_per_kg"], 0) + "/kg",
-                      lc_note),
+                      lc_note + again_note),
         "plant": "%s W x %s%s"
                  % (fmt(M["draw"], 1), usd(C["plant_usd_per_w"], 0) + "/W",
                     lc_note),
@@ -3662,7 +3874,12 @@ def s_cost(out):
                   musd(cst["launch_ins"])]]
     rows += [
              ["licensing: %s" % ("launch and re-entry" if a["to_earth"]
-                                 else "launch only"), "flat, per mission",
+                                 else "launch only"),
+              "flat, per mission" if cst["launches"] == 1 else
+              "%s, and %d more launches at %s + %s to dock"
+              % (usd(C["licensing_usd"], 0), cst["launches"] - 1,
+                 usd(C["val"]("FAA Part 450 licensing (launch only)"), 0),
+                 usd(C["val"]("Depot berthing & handover operations"), 0)),
               musd(cst["licensing"])],
              ["recovery campaign" if a["to_earth"] else "berthing and handover",
               "flat, at end of mission", musd(cst["handover"])]]
@@ -3682,19 +3899,19 @@ def s_cost(out):
     ]
     rig_terms = [
         ("C_rig", "= m_rig * c_rig = %s * %s = %s"
-         % (prec(C["cfg"].mining_hardware_kg, 8),
+         % (prec(C["rig_kg"], 8),
             prec(C["val"]("Mining payload recurring cost"), 8),
             usd(cst["rig_total"], 2)),
          "one rig, built once")
         if not (M.get("refinery") or M.get("isru_plant")) else
         ("C_rig", "= (m_rig + m_ref) * c_rig = (%s + %s) * %s = %s"
-         % (prec(C["cfg"].mining_hardware_kg, 8), prec(M["refinery"], 12),
+         % (prec(C["rig_kg"], 8), prec(M["refinery"], 12),
             prec(C["val"]("Mining payload recurring cost"), 8),
             usd(cst["rig_total"], 2)),
          "one rig and the refinery on it, built once")
         if not M.get("isru_plant") else
         ("C_rig", "= (m_rig + m_ref + m_iplant) * c_rig = (%s + %s + %s) * %s = %s"
-         % (prec(C["cfg"].mining_hardware_kg, 8), prec(M.get("refinery", 0.0), 12),
+         % (prec(C["rig_kg"], 8), prec(M.get("refinery", 0.0), 12),
             prec(M["isru_plant"], 12),
             prec(C["val"]("Mining payload recurring cost"), 8),
             usd(cst["rig_total"], 2)),
@@ -3755,11 +3972,11 @@ def s_cost(out):
              "without the outbound fuel and tank that carried it, both of "
              "which are linear in the mass that reaches the asteroid."),
         deriv([
-            ("share", "= 1 - F / N = 1 - %d / %d = %s"
+            ("share", "= 1 - rigs / N = 1 - %d / %d = %s"
              % (rep["first"], P["n"], prec(rep["share"], 12)),
              "the flights that carry no rig"),
             ("rig / arrival", "= m_rig / m_at = %s / %s = %s"
-             % (prec(C["cfg"].mining_hardware_kg, 8), prec(M["m_at"], 12),
+             % (prec(C["rig_kg"], 8), prec(M["m_at"], 12),
                 prec(rep["rig_frac"], 12))),
             ("fuel for it", "= %s * %s = %s kg"
              % (prec(rep["rig_frac"], 12), prec(M["m_oprop"], 12),
@@ -3770,19 +3987,19 @@ def s_cost(out):
             ("launch", "= %s - %s * %s = %s"
              % (usd(M["m_launch"] * float(C["veh"]["usd_per_kg_to_leo"]), 2),
                 prec(rep["share"], 12), usd(rep["launch_usd"], 2),
-                usd(lines["launch"], 2)),
+                usd(reuse["launch_before"] if reuse else lines["launch"], 2)),
              "rig, fuel and tank at the launch price"),
             ("outbound propellant", "= %s - %s * %s = %s"
              % (usd(M["m_oprop"] * C["prop_usd_per_kg"], 2),
                 prec(rep["share"], 12), usd(rep["oprop_usd"], 2),
-                usd(lines["oprop"], 2))),
+                usd(reuse["oprop_before"] if reuse else lines["oprop"], 2))),
             ("tankage", "= (%s - %s * %s)%s = %s"
              % (usd((M["m_tank_ret"] + M["m_tank_out"])
                     * C["val"]("Propellant tank recurring cost"), 2),
                 prec(rep["share"], 12), usd(rep["tank_usd"], 2),
                 lc_note, usd(lines["tank"], 2))),
         ]),
-    ] if rep["share"] > 0 else []) + [
+    ] if rep["share"] > 0 else []) + landing(out) + refuelled(out) + [
         h(3, "By time bucket"),
         para("What decides how a line compounds is WHEN it is spent, so the "
              "lines are bucketed before any rate is applied: up front at year "
@@ -4319,6 +4536,9 @@ def document(out):
     the order in which each quantity becomes derivable: nothing on the page
     depends on a number that appears later.
     """
+    if out.get("C", {}).get("power_source") == "fission":
+        raise SystemExit("this document does not cover a mission on a reactor; "
+                         "verification_sheet.py derives it")
     body = [s_header(out), version_notice(out["terms"]["stamp"]), contents()]
     for anchor, _title in SECTION_ORDER:
         html_out = SECTION_FN[anchor](out)
