@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.4.0 (2026-12-27)
+## v0.4.0 (2027-01-01)
 
 - **Derives calc 1.52.0's electric stage.** It is sized on the fuel the mission
   burns, made at the body or not. Where the load does not fill the rocket the page
