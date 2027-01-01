@@ -3271,13 +3271,15 @@ def repo_path(path):
 
 
 def dial_value(value):
-    """One dial's value as the ledger prints it, quoted rather than claimed."""
+    """One dial's value as the ledger prints it, quoted rather than claimed.
+    Empty text is a value too, and is called empty: a blank cell reads as one
+    nobody filled in, and `report_dials` refuses it."""
     if isinstance(value, bool):
         text = "True" if value else "False"
     elif isinstance(value, (int, float)):
         text = P(value, 12)
     else:
-        text = str(value)
+        text = str(value) or '"" (empty)'
     return cited(D.esc(text))
 
 

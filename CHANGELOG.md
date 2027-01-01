@@ -9,6 +9,8 @@
   from the fuel and the thrust, one unit after the other where there are two. Two units
   are split so that the pair weighs least, the fuel the return unit takes for itself
   counted: the page works out the return fuel with no unit aboard first.
+- **A setting whose value is empty text says so** in the table of settings. `hub_results` is
+  the first, and its blank cell failed the page's own check.
 - **Derives the sizing loop's extra passes**: a loop that backed off and has not
   settled doubles its step.
 - **Reads the mining rig off the row** (`mining_rig_kg`), where the run searched
