@@ -6,7 +6,9 @@
   burns, made at the body or not. Where the load does not fill the rocket the page
   shows each try at the stage that flies its own fuel, works the last one out, and
   shows that it gives itself back. The thrust time in the mission clock is worked
-  from the fuel and the thrust, one unit after the other where there are two.
+  from the fuel and the thrust, one unit after the other where there are two. Two units
+  are split so that the pair weighs least, the fuel the return unit takes for itself
+  counted: the page works out the return fuel with no unit aboard first.
 - **Derives the sizing loop's extra passes**: a loop that backed off and has not
   settled doubles its step.
 - **Reads the mining rig off the row** (`mining_rig_kg`), where the run searched

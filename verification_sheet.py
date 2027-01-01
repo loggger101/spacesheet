@@ -5251,7 +5251,7 @@ def layout_choice(S, M, pair):
                   "flown one is substituted in full on this page.")
 
 
-def ep_unit_steps(S, C, M, units):
+def ep_unit_steps(S, C, M, units, cas, pay_tag, pay_sym):
     """calc 1.47.0 `separate_ep_units` (General_Research rc-246): the two
     units one per leg, and the launch mass each architecture costs.
 
@@ -5260,7 +5260,8 @@ def ep_unit_steps(S, C, M, units):
     thrust time as t ~ sqrt(w m), w the launch mass a kilogram of that unit
     costs, which minimises their summed launch mass.  The one shared stage
     burns both legs and so flies home whole.  The cheaper in launch mass
-    flies.
+    flies.  calc 1.52.0 splits the time on the return fuel less what the
+    return unit takes for itself.
     """
     ep = M["ep"]
     R_ = M["R"]
@@ -5287,10 +5288,31 @@ def ep_unit_steps(S, C, M, units):
     S.step("a_out", "a_out", "the outbound unit's weight in the split",
            "sqrt(m_oprop,cf)", "sqrt(%s)" % P(units["out"]["m"]),
            units["a_out"], "kg^0.5", ["oprop_cf"])
-    S.step("a_ret", "a_ret", "the return unit's weight in the split",
-           "sqrt(w_ret m_rprop,cf)",
-           "sqrt(%s * %s)" % (P(units["w_ret"]), P(units["ret"]["m"])),
-           units["a_ret"], "kg^0.5", ["w_ret", "rprop_cf"])
+    if units["bare"] is None:
+        S.step("a_ret", "a_ret", "the return unit's weight in the split",
+               "sqrt(w_ret m_rprop,cf)",
+               "sqrt(%s * %s)" % (P(units["w_ret"]), P(units["ret"]["m"])),
+               units["a_ret"], "kg^0.5", ["w_ret", "rprop_cf"])
+    else:
+        S.step("rprop_bare", "m_rprop,0", "the return fuel with no electric "
+               "unit aboard",
+               "k_ret s_TPS (%s (1 + f_solved) + d_0) (R_ret - 1)" % pay_sym,
+               "%s * %s * (%s * (1 + %s) + %s) * (%s - 1)"
+               % (P(R_["k_ret"]), P(cas["s_tps"]), P(cas["m_pay"]),
+                  P(cas["struct_frac"]), P(C["cfg"].return_vehicle_dry_kg),
+                  P(R_["R_ret"])),
+               units["bare"], "kg",
+               ["k_ret", "s_tps", pay_tag, "f_solved", "d0", "R_ret"],
+               "the rest of it is the unit's own, and a lighter unit needs "
+               "less of that")
+        S.step("a_ret", "a_ret", "the return unit's weight in the split",
+               "m_rprop,cf sqrt(w_ret / m_rprop,0)",
+               "%s * sqrt(%s / %s)" % (P(units["ret"]["m"]),
+                                       P(units["w_ret"]), P(units["bare"])),
+               units["a_ret"], "kg^0.5",
+               ["w_ret", "rprop_cf", "rprop_bare"],
+               "the two units are then the lightest pair that burns this "
+               "load's fuel and its own")
     S.step("t_out", "t_out", "the outbound unit's thrust time",
            "t_burn a_out / (a_out + a_ret)",
            "%s * %s / (%s + %s)" % (P(C["cfg"].ep_target_thrust_yr),
@@ -5755,7 +5777,7 @@ def ep_stage_steps(S, out):
                                  P(sh["thruster"])),
                sh["mass"], "kg", ["ep_array" + x, "ep_ppu" + x, "ep_thr" + x])
         if units:
-            ep_unit_steps(S, C, M, units)
+            ep_unit_steps(S, C, M, units, cas, pay_tag, pay_sym)
         home_share_steps(S, C, M)
         if ep.get("solve"):
             tried = ep["solve"]["left"] + ep["solve"]["home"]
@@ -7796,6 +7818,15 @@ def part_reliability(S, out):
 
 
 # ------------------------------------------------------ 14. the cost cascade
+def rig_share_step(S, C, M, rep):
+    """What share of the arriving mass the rig is."""
+    S.step("rep_frac", "x_rig", "the rig's share of the arriving mass",
+           "m_rig / m_at", "%s / %s" % (P(C["rig_kg"]), P(M["m_at"])),
+           rep["rig_frac"], "-", ["m_rig", "m_at"],
+           "outbound fuel and tank are linear in what arrives, so this "
+           "share of each carried the rig")
+
+
 def part_cost(S, out):
     """Every cost line, the three buckets, contingency and the total."""
     C, M, P_ = out["C"], out["M"], out["P"]
@@ -7832,12 +7863,7 @@ def part_cost(S, out):
                rep["share"], "-", ["F", "N"] + (["Gr"] if P_["g"] > 1 else []),
                "%s rigs serve N flights; each rig's first flight carries it"
                % ("F G" if P_["g"] > 1 else "F"))
-        S.step("rep_frac", "x_rig", "the rig's share of the arriving mass",
-               "m_rig / m_at",
-               "%s / %s" % (P(C["rig_kg"]), P(M["m_at"])),
-               rep["rig_frac"], "-", ["m_rig", "m_at"],
-               "outbound fuel and tank are linear in what arrives, so this "
-               "share of each carried the rig")
+        rig_share_step(S, C, M, rep)
         S.step(*first["launch"], "launch",
                "m_launch * c_veh - q_rep * (m_rig + x_rig * m_oprop "
                "+ x_rig * m_tank,out) * c_veh",
@@ -8473,6 +8499,8 @@ def refuelled_steps(S, out):
                ["T_ships"] + back_keys)
     c_veh, c_prop = C["veh"].raw("usd_per_kg_to_leo"), C["prop_usd_per_kg"]
     rep = K["repeat"]
+    if "rep_frac" not in S.tag:         # every flight brings a rig
+        rig_share_step(S, C, M, rep)
     # The rig and what carries it, which the repeat flights already leave at home.
     S.step("C_rig_l", "C_rig,l", "launching a rig from Earth",
            "(m_rig + x_rig * m_oprop + x_rig * m_tank,out) * c_veh",

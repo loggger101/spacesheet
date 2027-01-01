@@ -4271,7 +4271,7 @@ def _ep_leg_unit(C, m_leg, t_leg_yr):
                 m=m_leg, t_yr=t_leg_yr)
 
 
-def _ep_units(C, cas, R, layout=None):
+def _ep_units(C, cas, R, layout=None, bare=None):
     """calc 1.47.0 `separate_ep_units` (General_Research rc-246): two electric
     units, one per leg, or the one shared stage flown home, whichever costs
     less launch mass.  calc's `_ep_units_kg`, term for term.
@@ -4291,6 +4291,10 @@ def _ep_units(C, cas, R, layout=None):
     fuel is the return leg's.  `layout` holds the choice for a whole solve
     (calc 1.50.0 `search_ep_layout`), "one" the shared stage, "two" the units;
     "free", like None, picks the lighter here.
+
+    calc 1.52.0: a lighter return unit burns less of the return fuel, so the
+    split that weighs least is on `bare`, the return fuel less what that unit
+    takes for itself: t_ret / t_out = m_ret sqrt(w_ret / bare) / sqrt(m_out).
     """
     m_out, m_ret = cas["ep_out"], cas["ep_ret"]
     total_t = C["cfg"].ep_target_thrust_yr
@@ -4304,14 +4308,17 @@ def _ep_units(C, cas, R, layout=None):
     w_ret = 1.0 + tps + ((R["t"] + (0.0 if C["isru"] else 1.0))
                          * R["k_ret"] * (1.0 + tps) * (R["R_ret"] - 1.0))
     a_out = math.sqrt(m_out)
-    a_ret = math.sqrt(w_ret * m_ret)
+    if bare is not None and bare > 0.0:
+        a_ret = m_ret * math.sqrt(w_ret / bare)
+    else:
+        bare, a_ret = None, math.sqrt(w_ret * m_ret)
     t_out = total_t * a_out / (a_out + a_ret)
     t_ret = total_t - t_out
     out = _ep_leg_unit(C, m_out, t_out)
     ret = _ep_leg_unit(C, m_ret, t_ret)
     pair_kg = out["mass"] + ret["mass"]
     units = dict(out=out, ret=ret, a_out=a_out, a_ret=a_ret, w_ret=w_ret,
-                 t_out=t_out, t_ret=t_ret,
+                 bare=bare, t_out=t_out, t_ret=t_ret,
                  # The shared stage it was weighed against, for the page.
                  shared={k: shared[k] for k in ("power", "thrust", "array",
                                                 "ppu", "thruster", "mass")},
@@ -4357,30 +4364,36 @@ def _flown_loads(C, R, m_pay, hardware_kg, d0, struct_frac):
 STAGE_RTOL, STAGE_SOLVES = 1e-6, 30
 
 
+def _own_ride_kg(C, R, home_kg):
+    """The return fuel a unit of `home_kg` takes for itself."""
+    return (R["k_ret"] * (1.0 + C["tps_frac"]) * (R["R_ret"] - 1.0)
+            * home_kg)
+
+
 def _ep_solved(C, R, m_pay, others_kg, struct_frac, size):
     """calc 1.52.0 `_stage_on_flown_load`: the electric stage that flies a
     payload the rocket has room to spare for, and itself, or None.
 
-    `size(loads)` is the stage two legs' fuel asks for, with its `share` that
-    flies home.  Fuel is linear in the mass left at the body and in the mass
+    `size(loads, bare)` is the stage two legs' fuel asks for, with its `share`
+    that flies home; `bare` is the return fuel with no stage aboard.  Fuel is linear in the mass left at the body and in the mass
     flown home, and a unit's mass is linear in its fuel at a given thrust time,
-    so both masses are solved outright; two units also split the thrust time by
-    their fuel, and that one number is closed in on by a secant kept between the
-    shortest time either unit can push itself in.  Returns the stage, with the
-    loads it was sized on and every try for the page.
+    so both masses are solved outright, two units at the split that weighs least.
+    Returns the stage, with the loads it was sized on and every try for the page.
     """
     cfg, tps = C["cfg"], C["tps_frac"]
     back = R["k_ret"] * (1.0 + tps) * (R["R_ret"] - 1.0)
     push = R["k_out"] * (R["R_out"] - 1.0)
     drag = 1.0 + tps + (R["t"] + (0.0 if C["isru"] else 1.0)) * back
-    left = home = low = high = 0.0
-    bare = tried = before = None
+    left = home = 0.0
+    bare = None
     tries = []
     for _ in range(STAGE_SOLVES):
         loads = _flown_loads(C, R, m_pay, others_kg + left,
                              cfg.return_vehicle_dry_kg + home, struct_frac)
         m_out, m_ret = loads["ep_out"], loads["ep_ret"]
-        ep = size(loads)
+        if bare is None:
+            bare = m_out, m_ret
+        ep = size(loads, bare[1])
         kg, share = ep["mass"], ep["share"]
         tries.append(dict(left=left, home=home, m_out=m_out, m_ret=m_ret,
                           mass=kg, share=share))
@@ -4389,8 +4402,6 @@ def _ep_solved(C, R, m_pay, others_kg, struct_frac, size):
             ep["solve"] = dict(loads, others=others_kg, left=left, home=home,
                                tries=tries)
             return ep
-        if bare is None:
-            bare = m_out, m_ret
         if not 0.0 < share < 1.0:
             per_fuel = kg / (m_out + m_ret)
             burns = push * drag + back if share else push
@@ -4402,29 +4413,14 @@ def _ep_solved(C, R, m_pay, others_kg, struct_frac, size):
         per_ret = kg * share / m_ret
         per_out = kg * (1.0 - share) / m_out
         whole = per_out * per_ret / (per_out + per_ret)
-        asked = whole / per_out
-        time_out = asked
-        if tried is None:
-            low, high = whole * push, 1.0 - whole * back
-            if not low < high:
-                return None
-        else:
-            off = asked - tried
-            if off > 0.0:
-                low = tried
-            else:
-                high = tried
-            if before is not None and off != before[1]:
-                time_out = tried - (off * (tried - before[0])
-                                    / (off - before[1]))
-            before = (tried, off)
-        if not low < time_out < high:
-            time_out = 0.5 * (low + high)
-        tried = time_out
-        per_out, per_ret = whole / time_out, whole / (1.0 - time_out)
-        home = per_ret * bare[1] / (1.0 - per_ret * back)
-        left = (per_out * (bare[0] + push * drag * home)
-                / (1.0 - per_out * push))
+        spare = 1.0 - whole * push - whole * back
+        if not spare > 0.0:
+            return None
+        q = whole * bare[1]
+        v = math.sqrt(whole * q * (bare[0] + push * drag * q / spare)
+                      / (drag * (whole * push / spare + 1.0)))
+        home = (v + q) / spare
+        left = whole * home * (bare[0] + push * drag * home) / v
     return None
 
 
@@ -4439,21 +4435,21 @@ def _ep_flown(C, R, m_pay, cas_pay, hw_in, ep_kg, carried, d_ret, struct_frac,
     if not (C["isru"] or lifts_less):
         return None
 
-    def size(loads, how):
+    def size(loads, bare, how):
         """The stage these loads ask for, and its share that flies home."""
         if C["ep_units"]:
-            return _ep_units(C, loads, R, how)
+            return _ep_units(C, loads, R, how, bare)
         ep = _ep_stage(C, loads["m_prop_ep"])
         ep["share"] = 1.0 if C["carry_ep_home"] else 0.0
         return ep
 
     loads = _flown_loads(C, R, m_pay, hw_in - carried, d_ret, struct_frac)
-    ep = size(loads, layout)
+    ep = size(loads, loads["ep_ret"] - _own_ride_kg(C, R, carried), layout)
     ep["loads"] = loads
     if lifts_less:
         how = "one" if ep["share"] == 1.0 else "two"
         ep = _ep_solved(C, R, m_pay, hw_in - ep_kg, struct_frac,
-                        lambda got: size(got, how))
+                        lambda got, bare: size(got, bare, how))
         if ep is None:
             return False
         ep["loads"] = ep["solve"]
@@ -4842,7 +4838,9 @@ def mass_and_clock(C, B, DV, ratio, cap=None, depth=0, attempt=None,
                 return None
             continue
         if C["electric"] and C["ep_units"]:
-            ep = _ep_units(C, cas, R, layout)
+            ep = _ep_units(C, cas, R, layout,
+                           cas["ep_ret"] - _own_ride_kg(C, R, carried)
+                           if C["ep_flown"] else None)
             new_share = ep["share"]
         else:
             ep = _ep_stage(C, cas["m_prop_ep"])

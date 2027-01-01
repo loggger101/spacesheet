@@ -17,14 +17,16 @@ def ratios(out, ret):
 
 def one(per_fuel, share):
     """A stage of `per_fuel` kilograms a kilogram of fuel, left or flown home."""
-    return lambda loads: {"mass": per_fuel * loads["m_prop"], "share": share}
+    return lambda loads, _bare: {"mass": per_fuel * loads["m_prop"], "share": share}
 
 
-def two(rate):
-    """A unit a leg, `rate` kilograms a kilogram of fuel burnt in one time unit."""
-    def size(loads):
-        """The time split as the square roots of the two fuels."""
-        a_out, a_ret = math.sqrt(loads["ep_out"]), math.sqrt(loads["ep_ret"])
+def two(rate, drag=1.4):
+    """A unit a leg, `rate` kilograms a kilogram of fuel burnt in one time unit;
+    `drag` is what `ratios(1.5, 1.4)` launches a kilogram flown home."""
+    def size(loads, bare):
+        """The time split that weighs least, the return unit's own ride in it."""
+        a_out = math.sqrt(loads["ep_out"])
+        a_ret = loads["ep_ret"] * math.sqrt(drag / bare)
         out = rate * loads["ep_out"] * (a_out + a_ret) / a_out
         ret = rate * loads["ep_ret"] * (a_out + a_ret) / a_ret
         return {"mass": out + ret, "share": ret / (out + ret)}
@@ -37,7 +39,7 @@ def test_the_stage_is_what_its_own_fuel_asks_for(size):
     ep = W._ep_solved(C, ratios(1.5, 1.4), 300.0, 2000.0, 0.15, size)
     s = ep["solve"]
     again = size(W._flown_loads(C, ratios(1.5, 1.4), 300.0, 2000.0 + s["left"],
-                                500.0 + s["home"], 0.15))
+                                500.0 + s["home"], 0.15), s["tries"][0]["m_ret"])
     assert again["mass"] == pytest.approx(s["left"] + s["home"], rel=2e-6)
     assert s["tries"][0]["mass"] < 0.95 * ep["mass"]
 
